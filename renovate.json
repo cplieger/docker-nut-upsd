@@ -1,1 +1,13 @@
-{ "extends": ["github>cplieger/.github:two-branch"] }
+{
+  "extends": ["github>cplieger/.github:two-branch"],
+  "packageRules": [
+    {
+      "description": "Interim cover until the shared preset carries this block: v2.0.0 of these modules was published without fixes their dev tags carry, so keep Renovate off exactly v2.0.0 and allow v2.0.0-dev.N and v2.1.0 or later.",
+      "matchPackageNames": [
+        "github.com/cplieger/go/httpserver/v2",
+        "github.com/cplieger/go/envx/v2"
+      ],
+      "allowedVersions": "!/^v?2\\.0\\.0$/"
+    }
+  ]
+}
