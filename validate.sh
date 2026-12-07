@@ -2,8 +2,8 @@
 # validate.sh — validation functions for NUT env vars.
 # Sourced by entrypoint.sh; not executed directly.
 
-# log_value: sanitize a rejected raw value before interpolating it into a
-# logfmt value="..." field — strip double quotes/backslashes and flatten
+# log_value: sanitize child-process or error text before interpolating it into
+# a quoted logfmt field — strip double quotes/backslashes and flatten
 # everything outside printable ASCII to spaces so a malformed value cannot
 # also corrupt or split the error line that reports it. The octal RANGE
 # \040-\176 is deliberate: BusyBox tr treats a complemented character CLASS
@@ -33,7 +33,7 @@ validate_no_control_chars() {
 validate_numeric() {
   case "$2" in
     '' | *[!0-9]*)
-      printf 'level=error msg="env var must be a non-negative integer" var=%s value="%s"\n' "$1" "$(log_value "$2")" >&2
+      printf 'level=error msg="env var must be a non-negative integer" var=%s\n' "$1" >&2
       return 1
       ;;
   esac
@@ -58,7 +58,7 @@ validate_numeric() {
   # host off when the opt-in is set. DBUS_PROBE_INTERVAL and the four
   # COMMS_* rows have no NUT consumer and share the ceiling anyway.
   if [ "$2" -gt 2147483647 ]; then
-    printf 'level=error msg="env var must not exceed 2147483647" var=%s value="%s"\n' "$1" "$(log_value "$2")" >&2
+    printf 'level=error msg="env var must not exceed 2147483647" var=%s\n' "$1" >&2
     return 1
   fi
 }
@@ -66,7 +66,7 @@ validate_numeric() {
 validate_positive() {
   validate_numeric "$1" "$2" || return 1
   if [ "$2" -lt 1 ]; then
-    printf 'level=error msg="env var must be a positive integer (>= 1)" var=%s value="%s"\n' "$1" "$(log_value "$2")" >&2
+    printf 'level=error msg="env var must be a positive integer (>= 1)" var=%s\n' "$1" >&2
     return 1
   fi
 }
@@ -74,7 +74,7 @@ validate_positive() {
 validate_port() {
   validate_numeric "$1" "$2" || return 1
   if [ "$2" -lt 1 ] || [ "$2" -gt 65535 ]; then
-    printf 'level=error msg="env var must be 1-65535" var=%s value="%s"\n' "$1" "$(log_value "$2")" >&2
+    printf 'level=error msg="env var must be 1-65535" var=%s\n' "$1" >&2
     return 1
   fi
 }
@@ -82,7 +82,7 @@ validate_port() {
 validate_port_or_zero() {
   validate_numeric "$1" "$2" || return 1
   if [ "$2" -gt 65535 ]; then
-    printf 'level=error msg="env var must be 0-65535" var=%s value="%s"\n' "$1" "$(log_value "$2")" >&2
+    printf 'level=error msg="env var must be 0-65535" var=%s\n' "$1" >&2
     return 1
   fi
 }
@@ -90,7 +90,7 @@ validate_port_or_zero() {
 validate_percent() {
   validate_numeric "$1" "$2" || return 1
   if [ "$2" -gt 100 ]; then
-    printf 'level=error msg="env var must be 0-100" var=%s value="%s"\n' "$1" "$(log_value "$2")" >&2
+    printf 'level=error msg="env var must be 0-100" var=%s\n' "$1" >&2
     return 1
   fi
 }
@@ -140,7 +140,7 @@ validate_no_whitespace() {
   # directive tokens.
   case "$2" in
     *[[:space:]]*)
-      printf 'level=error msg="env var contains whitespace" var=%s value="%s"\n' "$1" "$(log_value "$2")" >&2
+      printf 'level=error msg="env var contains whitespace" var=%s\n' "$1" >&2
       return 1
       ;;
   esac
@@ -171,7 +171,7 @@ validate_nut_word() {
 validate_identifier() {
   case "$2" in
     '' | *[!a-zA-Z0-9_-]*)
-      printf 'level=error msg="env var is not a valid identifier" var=%s value="%s"\n' "$1" "$(log_value "$2")" >&2
+      printf 'level=error msg="env var is not a valid identifier" var=%s\n' "$1" >&2
       return 1
       ;;
   esac
@@ -182,7 +182,7 @@ validate_identifier() {
   # name parses as options and fails every one of them while boot succeeds.
   case "$2" in
     -*)
-      printf 'level=error msg="env var must not start with a dash" var=%s value="%s"\n' "$1" "$(log_value "$2")" >&2
+      printf 'level=error msg="env var must not start with a dash" var=%s\n' "$1" >&2
       return 1
       ;;
   esac
@@ -215,7 +215,7 @@ normalize_bool() {
     true | 1 | yes | on) printf 'true' ;;
     false | 0 | no | off) printf 'false' ;;
     *)
-      printf 'level=error msg="env var must be a boolean (true/false/1/0/yes/no/on/off)" var=%s value="%s"\n' "$1" "$(log_value "$2")" >&2
+      printf 'level=error msg="env var must be a boolean (true/false/1/0/yes/no/on/off)" var=%s\n' "$1" >&2
       return 1
       ;;
   esac
@@ -409,7 +409,7 @@ run_validations() {
     _pollmax="$_pollalert"
   fi
   if [ "$_deadtime" -lt "$_pollmax" ]; then
-    printf 'level=error msg="DEADTIME must be at least the larger of POLLFREQ and POLLFREQALERT" deadtime=%s pollfreq=%s pollfreqalert=%s\n' "$_deadtime" "$_pollfreq" "$_pollalert" >&2
+    printf 'level=error msg="DEADTIME must be at least the larger of POLLFREQ and POLLFREQALERT"\n' >&2
     exit 1
   fi
 
@@ -424,7 +424,7 @@ run_validations() {
     net)
       case "$UPS_PORT" in
         auto | /dev/*)
-          printf 'level=error msg="UPS_PORT must be a host or host:port endpoint for a network driver" driver=%s value="%s"\n' "$UPS_DRIVER" "$(log_value "$UPS_PORT")" >&2
+          printf 'level=error msg="UPS_PORT must be a host or host:port endpoint for a network driver"\n' >&2
           exit 1
           ;;
       esac
@@ -434,7 +434,7 @@ run_validations() {
   # Equal ports collide on a shared address, the default since METRICS_ADDRESS
   # follows API_ADDRESS, so the pair is refused. 0 starts no exporter.
   if [ "$METRICS_PORT" -ne 0 ] && [ "$METRICS_PORT" -eq "$API_PORT" ]; then
-    printf 'level=error msg="METRICS_PORT must differ from API_PORT" metrics_port=%s api_port=%s\n' "$METRICS_PORT" "$API_PORT" >&2
+    printf 'level=error msg="METRICS_PORT must differ from API_PORT"\n' >&2
     exit 1
   fi
 

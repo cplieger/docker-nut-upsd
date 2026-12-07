@@ -63,7 +63,8 @@ fi
 : >"$ERR"
 if validate_numeric DEADTIME 2147483648 2>"$ERR"; then
   no 'NUT C-int overflow refused' 'INT_MAX+1 was accepted'
-elif grep -Fq 'msg="env var must not exceed 2147483647" var=DEADTIME value="2147483648"' "$ERR"; then
+elif grep -Fq 'msg="env var must not exceed 2147483647" var=DEADTIME' "$ERR" \
+  && ! grep -Fq 2147483648 "$ERR"; then
   ok 'the first value above the NUT C-int boundary is refused by the ceiling arm'
 else
   no 'NUT C-int overflow refused' "wrong refusal: $(head -c 200 "$ERR")"
@@ -82,7 +83,9 @@ fi
 # unsafe together because ignorelb discards the UPS low-battery flag while
 # both derived paths can never assert. Drives run_validations so this
 # exercises the cross-field boundary.
-run_lowbatt_validation() (
+# run_validation_with NAME=VALUE...: run_validations over a valid
+# configuration with the given settings replaced.
+run_validation_with() (
   UPS_NAME=ups
   UPS_DESC='Test UPS'
   UPS_DRIVER=usbhid-ups
@@ -109,10 +112,17 @@ run_lowbatt_validation() (
   COMMS_RECOVERY_TIMEOUT=90
   COMMS_FAST_RETRIES=3
   COMMS_BACKOFF_FACTOR=5
-  LOWBATT_PERCENT=$1
-  LOWBATT_RUNTIME=$2
+  LOWBATT_PERCENT=""
+  LOWBATT_RUNTIME=""
+  for _assignment in "$@"; do
+    printf -v "${_assignment%%=*}" '%s' "${_assignment#*=}"
+  done
   run_validations
 )
+
+run_lowbatt_validation() {
+  run_validation_with "LOWBATT_PERCENT=$1" "LOWBATT_RUNTIME=$2"
+}
 
 for zero in 0 00 000; do
   if run_lowbatt_validation "$zero" "$zero" 2>"$ERR"; then
@@ -255,9 +265,14 @@ else
   no 'bundled NUT client password overflow refused' "wrong refusal: $(head -c 200 "$ERR")"
 fi
 
-# --- 12. every credential-row check refuses without disclosing the value -------
-credential_table=$(awk '
-  /^[[:space:]]+_check(_optional)? (API_PASSWORD|ADMIN_PASSWORD) / {
+# --- 12. every refusal names the setting and never its value --------------
+#
+# An operator who pastes a credential into the wrong variable must not find it
+# in the container log. Every row's every check is driven with a value that
+# fails that check, and each refusal arm of a check gets its own probe.
+CANARY=pasted-credential-canary
+row_table=$(awk '
+  /^[[:space:]]+_check(_optional)? [A-Z_][A-Z0-9_]* / {
     printf "%s:", $2
     for (i = 4; i <= NF; i++) {
       printf "%s%s", (i == 4 ? "" : ","), $i
@@ -265,48 +280,90 @@ credential_table=$(awk '
     print ""
   }
 ' "$ENTRYPOINT")
-if [ "$(printf '%s\n' "$credential_table" | grep -c .)" -ne 2 ]; then
-  printf 'harness error: could not extract both credential validation rows\n' >&2
+if [ "$(printf '%s\n' "$row_table" | grep -c .)" -lt 20 ]; then
+  printf 'harness error: could not extract the validation rows\n' >&2
   exit 1
 fi
 
-credential_probe_value() {
+# rejected_probes CHECK: one value per refusal arm of CHECK, each holding the
+# canary or, for a digits-only arm, a digit string as distinctive.
+rejected_probes() {
   case "$1" in
-    control) printf 'LeakMarker\rsuffix' ;;
-    quotes) printf 'LeakMarker"suffix' ;;
-    backslash) printf 'LeakMarker\\suffix' ;;
-    hash) printf 'LeakMarker#suffix' ;;
-    nospace | identifier) printf 'LeakMarker suffix' ;;
-    nut_word) printf '%502s' '' | tr ' ' A ;;
-    brackets) printf 'LeakMarker]suffix' ;;
-    numeric) printf 'LeakMarker' ;;
-    positive | port) printf '0' ;;
-    percent) printf '101' ;;
+    control) printf '%s\r\n' "$CANARY" ;;
+    quotes) printf '%s"\n' "$CANARY" ;;
+    backslash) printf '%s\\\n' "$CANARY" ;;
+    hash) printf '%s#\n' "$CANARY" ;;
+    nospace) printf '%s x\n' "$CANARY" ;;
+    nut_word)
+      for _ in $(seq 21); do printf '%s' "$CANARY"; done
+      printf '\n'
+      ;;
+    brackets) printf '%s]\n' "$CANARY" ;;
+    identifier) printf '%s!\n-%s\n' "$CANARY" "$CANARY" ;;
+    numeric) printf '%s\n4242424242424\n' "$CANARY" ;;
+    positive) printf '%s\n4242424242424\n0000000000000\n' "$CANARY" ;;
+    port) printf '%s\n4242424242424\n0000000000000\n4242424\n' "$CANARY" ;;
+    port_or_zero | percent) printf '%s\n4242424242424\n4242424\n' "$CANARY" ;;
     *) return 1 ;;
   esac
 }
 
-while IFS=: read -r credential_name credential_checks; do
-  IFS=, read -r -a credential_check_list <<<"$credential_checks"
-  for credential_check in "${credential_check_list[@]}"; do
-    if ! credential_value=$(credential_probe_value "$credential_check"); then
-      printf 'harness error: no credential leak probe for validation check %s\n' \
-        "$credential_check" >&2
+while IFS=: read -r row_name row_checks; do
+  IFS=, read -r -a row_check_list <<<"$row_checks"
+  for row_check in "${row_check_list[@]}"; do
+    if ! row_probes=$(rejected_probes "$row_check"); then
+      printf 'harness error: no rejected-value probe for validation check %s\n' "$row_check" >&2
       exit 1
     fi
-    : >"$ERR"
-    if (_dispatch_check "$credential_name" "$credential_value" "$credential_check") 2>"$ERR"; then
-      no "$credential_name $credential_check refusal" 'the malformed credential was accepted'
-    elif grep -Fq "var=$credential_name" "$ERR" \
-      && ! grep -Fq 'value=' "$ERR" \
-      && ! grep -Fq 'LeakMarker' "$ERR"; then
-      ok "$credential_name $credential_check refuses without disclosing the value"
-    else
-      no "$credential_name $credential_check refusal" \
-        "wrong or value-bearing diagnostic: $(head -c 200 "$ERR")"
-    fi
+    while IFS= read -r row_value; do
+      case "$row_value" in
+        *"$CANARY"*) row_needle=$CANARY ;;
+        *) row_needle=$row_value ;;
+      esac
+      : >"$ERR"
+      if (_dispatch_check "$row_name" "$row_value" "$row_check") 2>"$ERR"; then
+        no "$row_name $row_check refusal" "the probe $row_needle was accepted"
+      elif grep -Fq "var=$row_name" "$ERR" && ! grep -Fq "$row_needle" "$ERR"; then
+        ok "$row_name $row_check refuses $row_needle naming the setting, without its value"
+      else
+        no "$row_name $row_check refusal" "wrong or value-bearing diagnostic: $(head -c 300 "$ERR")"
+      fi
+    done <<<"$row_probes"
   done
-done <<<"$credential_table"
+done <<<"$row_table"
+
+for bool_name in SHUTDOWN_ON_BATTERY_CRITICAL COMMS_WATCHDOG API_TLS; do
+  : >"$ERR"
+  if (normalize_bool "$bool_name" "$CANARY" >/dev/null) 2>"$ERR"; then
+    no "$bool_name boolean refusal" 'the canary was accepted as a boolean'
+  elif grep -Fq "var=$bool_name" "$ERR" && ! grep -Fq "$CANARY" "$ERR"; then
+    ok "$bool_name refuses a non-boolean naming the setting, without its value"
+  else
+    no "$bool_name boolean refusal" "wrong or value-bearing diagnostic: $(head -c 300 "$ERR")"
+  fi
+done
+
+# The cross-field refusals name the settings and print none of their values.
+while IFS='|' read -r cross_label cross_msg cross_needles cross_a cross_b; do
+  : >"$ERR"
+  if run_validation_with "$cross_a" "$cross_b" 2>"$ERR"; then
+    no "$cross_label refusal" "accepted $cross_a $cross_b"
+    continue
+  fi
+  cross_leaked=""
+  for cross_needle in $cross_needles; do
+    grep -Fq "$cross_needle" "$ERR" && cross_leaked="$cross_leaked $cross_needle"
+  done
+  if grep -Fq "msg=\"$cross_msg\"" "$ERR" && [ -z "$cross_leaked" ]; then
+    ok "$cross_label refusal names the settings, without their values"
+  else
+    no "$cross_label refusal" "leaked:${cross_leaked:- none} stderr: $(head -c 300 "$ERR")"
+  fi
+done <<CASES
+DEADTIME poll floor|DEADTIME must be at least the larger of POLLFREQ and POLLFREQALERT|4241 4242424|DEADTIME=4241|POLLFREQ=4242424
+network driver UPS_PORT|UPS_PORT must be a host or host:port endpoint for a network driver|$CANARY snmp-ups|UPS_DRIVER=snmp-ups|UPS_PORT=/dev/$CANARY
+METRICS_PORT and API_PORT|METRICS_PORT must differ from API_PORT|4243|METRICS_PORT=4243|API_PORT=4243
+CASES
 
 # --- 13. the documented and the validated inventories agree ----------------------
 #

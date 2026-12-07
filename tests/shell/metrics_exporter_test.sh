@@ -105,7 +105,6 @@ run_start_block() (
     return "$START_RC"
   }
   teardown_all() { printf 'teardown\n' >>"$STARTS"; }
-  metrics_listen_address() { printf '%s:%s' "$METRICS_ADDRESS" "$METRICS_PORT"; }
   # shellcheck disable=SC1090
   . "$start_block"
   printf 'reached\n' >>"$STARTS"
@@ -124,10 +123,11 @@ run_start_block 9199 0 2>"$ERR" || _rc=$?
 [ "$_rc" -eq 0 ] && [ "$(tr '\n' ' ' <"$WORK/starts")" = 'start reached ' ] \
   && ok 'METRICS_PORT=9199 starts the exporter and boots on' \
   || no 'METRICS_PORT=9199 start' "rc=$_rc calls: $(tr '\n' ' ' <"$WORK/starts")"
-run_start_block 9199 0 'a"b=c' 2>"$ERR" || :
-grep -Fxq 'level=info msg="starting metrics exporter" listen="ab=c:9199"' "$ERR" \
-  && ok 'the starting record quotes the listen address and drops its double quotes' \
-  || no 'starting record listen field' "stderr: $(head -c 200 "$ERR")"
+run_start_block 9199 0 'pasted-credential-canary' 2>"$ERR" || :
+grep -Fxq 'level=info msg="starting metrics exporter"' "$ERR" \
+  && ! grep -Fq 'pasted-credential-canary' "$ERR" \
+  && ok 'the starting record leaves out METRICS_ADDRESS, which the bind has not yet accepted' \
+  || no 'starting record without the listen address' "stderr: $(head -c 200 "$ERR")"
 _rc=0
 run_start_block 9199 1 2>"$ERR" || _rc=$?
 [ "$_rc" -eq 1 ] && [ "$(tr '\n' ' ' <"$WORK/starts")" = 'start teardown ' ] \
@@ -198,16 +198,18 @@ fi
 
 stub_exporter exit
 _rc=0
-run_exporter 300.1.1.1 2>"$ERR" || _rc=$?
-[ "$_rc" -eq 1 ] && grep -Fq 'level=error msg="metrics exporter failed to start; check METRICS_ADDRESS and METRICS_PORT" listen="300.1.1.1:9199" rc=3' "$ERR" \
-  && ok 'an exporter that exits before binding fails the start, naming the listen address and its status' \
+run_exporter pasted-credential-canary 2>"$ERR" || _rc=$?
+[ "$_rc" -eq 1 ] && grep -Fq 'level=error msg="metrics exporter failed to start; check METRICS_ADDRESS and METRICS_PORT" rc=3' "$ERR" \
+  && ! grep -Fq pasted-credential-canary "$ERR" \
+  && ok 'an exporter that exits before binding fails the start, naming the settings and its status, without their values' \
   || no 'exporter exit before bind' "rc=$_rc stderr: $(head -c 300 "$ERR")"
 
 stub_exporter hang
 _rc=0
-run_exporter 0.0.0.0 2>"$ERR" || _rc=$?
-[ "$_rc" -eq 1 ] && grep -Fq 'msg="metrics exporter did not bind its listener in time"' "$ERR" \
-  && ok 'an exporter that never binds fails the start after the timeout' \
+run_exporter pasted-credential-canary 2>"$ERR" || _rc=$?
+[ "$_rc" -eq 1 ] && grep -Fq 'msg="metrics exporter did not bind its listener in time; check METRICS_ADDRESS and METRICS_PORT"' "$ERR" \
+  && ! grep -Fq pasted-credential-canary "$ERR" \
+  && ok 'an exporter that never binds fails the start after the timeout, naming the settings without their values' \
   || no 'exporter bind timeout' "rc=$_rc stderr: $(head -c 300 "$ERR")"
 
 # --- 4. pid_running reads the process state --------------------------------------

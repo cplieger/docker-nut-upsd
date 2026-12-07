@@ -230,7 +230,9 @@ while IFS='|' read -r _usb_label _usb_driver _usb_port _usb_want_rc; do
     [ "$RUN_RC" -eq 1 ] \
       && grep -Fq '/dev/bus/usb not found' "$WORK/usb-prerequisite-stderr" \
       && grep -Fq 'bind-mount the host /dev/bus/usb directory' "$WORK/usb-prerequisite-stderr" \
-      && ok "$_usb_label refuses a missing USB bus with the bind-mount diagnostic" \
+      && grep -Fq 'UPS_PORT' "$WORK/usb-prerequisite-stderr" \
+      && ! grep -Fq 'pasted-credential-canary' "$WORK/usb-prerequisite-stderr" \
+      && ok "$_usb_label refuses a missing USB bus with the bind-mount diagnostic, without the settings' values" \
       || no "$_usb_label missing USB bus refusal" \
         "rc=$RUN_RC stderr=$(tr '\n' '|' <"$WORK/usb-prerequisite-stderr")"
   else
@@ -245,6 +247,7 @@ network transport|snmp-ups|192.0.2.1|0
 dual-mode auto|apc_modbus|auto|1
 dual-mode USB node|apc_modbus|/dev/bus/usb/001/003|1
 dual-mode serial node|apc_modbus|/dev/ttyUSB0|0
+unlisted driver on a USB node|pasted-credential-canary|/dev/bus/usb/pasted-credential-canary|1
 CASES
 
 USB_GROUP_BLOCK=$(extract_range '^if usb_bus_required; then$' '^# Start NUT services with signal handling$' "$WORK/usb-group-block.sh") || exit 1
@@ -280,12 +283,34 @@ run_usb_group usbhid-ups auto
   || no 'startup USB group assignment' \
     "rc=$RUN_RC calls=$(tr '\n' ' ' <"$WORK/chgrp-calls") stderr=$(cat "$WORK/usb-group-stderr")"
 
-run_usb_group snmp-ups 192.0.2.1
-[ "$RUN_RC" -eq 0 ] \
-  && [ ! -s "$WORK/chgrp-calls" ] \
-  && grep -Fqx 'level=info msg="non-USB transport; skipping USB bus group setup" driver=snmp-ups port=192.0.2.1' "$WORK/usb-group-stderr" \
-  && ok 'startup skips USB bus group setup for a non-USB transport' \
-  || no 'non-USB startup group setup' \
-    "rc=$RUN_RC calls=$(tr '\n' ' ' <"$WORK/chgrp-calls") stderr=$(cat "$WORK/usb-group-stderr")"
+# UPS_DRIVER and UPS_PORT are not yet accepted here: the driver has not opened
+# the port, so neither value may reach the log.
+while IFS='|' read -r _grp_label _grp_driver _grp_port; do
+  run_usb_group "$_grp_driver" "$_grp_port"
+  [ "$RUN_RC" -eq 0 ] \
+    && [ ! -s "$WORK/chgrp-calls" ] \
+    && grep -Fqx 'level=info msg="non-USB transport; skipping USB bus group setup"' "$WORK/usb-group-stderr" \
+    && ! grep -Fq 'pasted-credential-canary' "$WORK/usb-group-stderr" \
+    && ok "startup skips USB bus group setup for $_grp_label, without the settings' values" \
+    || no "$_grp_label startup group setup" \
+      "rc=$RUN_RC calls=$(tr '\n' ' ' <"$WORK/chgrp-calls") stderr=$(cat "$WORK/usb-group-stderr")"
+done <<'CASES'
+a network transport|snmp-ups|pasted-credential-canary
+an unlisted driver on a serial node|pasted-credential-canary|/dev/ttyS0-pasted-credential-canary
+CASES
+
+ENTRYPOINT="$SUBJECT"
+SERVICES_LINE=$(extract_range '^# Only UPS_NAME: ' '^printf .level=info msg="starting NUT services"' \
+  "$WORK/starting-services.sh") || exit 1
+: >"$WORK/starting-services-stderr"
+env UPS_NAME=ups UPS_DRIVER=pasted-credential-canary UPS_PORT=pasted-credential-canary \
+  API_ADDRESS=pasted-credential-canary API_PORT=3493 \
+  bash "$SERVICES_LINE" 2>"$WORK/starting-services-stderr"
+_svc_rc=$?
+[ "$_svc_rc" -eq 0 ] \
+  && grep -Fqx 'level=info msg="starting NUT services" ups=ups' "$WORK/starting-services-stderr" \
+  && ! grep -Fq 'pasted-credential-canary' "$WORK/starting-services-stderr" \
+  && ok 'the starting-services record names the UPS without the driver, port or listen values' \
+  || no 'starting-services record' "rc=$_svc_rc stderr=$(cat "$WORK/starting-services-stderr")"
 
 report

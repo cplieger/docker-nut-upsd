@@ -579,15 +579,15 @@ start_metrics_exporter() {
     if ! pid_running "$_sme_pid"; then
       _sme_rc=0
       wait "$_sme_pid" || _sme_rc=$?
-      printf 'level=error msg="metrics exporter failed to start; check METRICS_ADDRESS and METRICS_PORT" listen="%s" rc=%d\n' \
-        "$(log_value "$_sme_listen")" "$_sme_rc" >&2
+      printf 'level=error msg="metrics exporter failed to start; check METRICS_ADDRESS and METRICS_PORT" rc=%d\n' \
+        "$_sme_rc" >&2
       return 1
     fi
     if [ "$_sme_ticks" -ge $((EXPORTER_START_TIMEOUT * 5)) ]; then
       kill "$_sme_pid" 2>/dev/null || true
       wait "$_sme_pid" 2>/dev/null || true
-      printf 'level=error msg="metrics exporter did not bind its listener in time" listen="%s" timeout=%ss\n' \
-        "$(log_value "$_sme_listen")" "$EXPORTER_START_TIMEOUT" >&2
+      printf 'level=error msg="metrics exporter did not bind its listener in time; check METRICS_ADDRESS and METRICS_PORT" timeout=%ss\n' \
+        "$EXPORTER_START_TIMEOUT" >&2
       return 1
     fi
     # Background + wait, as everywhere in this file, so a trapped SIGTERM
