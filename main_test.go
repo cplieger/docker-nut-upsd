@@ -29,18 +29,6 @@ func TestRunRefusesAMalformedListenAddress(t *testing.T) {
 	}
 }
 
-func TestRunRefusesATakenPort(t *testing.T) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer ln.Close()
-	err = run(t.Context(), []string{"-listen", ln.Addr().String(), "-upsd", "127.0.0.1:3493", "-ups", "ups", "-state-dir", t.TempDir()}, newLogger(io.Discard))
-	if err == nil {
-		t.Fatal("run bound a port another listener holds")
-	}
-}
-
 func TestParseArgsRequiresEverySetting(t *testing.T) {
 	full := []string{"-listen", ":0", "-upsd", "127.0.0.1:3493", "-ups", "ups", "-state-dir", "/x"}
 	if _, err := parseArgs(full); err != nil {
@@ -54,6 +42,66 @@ func TestParseArgsRequiresEverySetting(t *testing.T) {
 	}
 	if _, err := parseArgs(append(full, "extra")); err == nil {
 		t.Error("a stray argument was accepted")
+	}
+}
+
+const canary = "pasted-credential-canary"
+
+// lifecycle.sh builds the command line from fixed flag names and validated
+// settings, so a refusal names the command line, never the refused argument.
+func TestParseArgsRefusesABadCommandLineWithoutItsValue(t *testing.T) {
+	full := []string{"-listen", ":0", "-upsd", "127.0.0.1:3493", "-ups", "ups", "-state-dir", "/x"}
+	for _, arg := range []string{
+		"-host-poweroff=" + canary,
+		"-" + canary,
+		"--" + canary + "=x",
+		"---" + canary,
+		"-=" + canary,
+		canary,
+	} {
+		t.Run(arg, func(t *testing.T) {
+			_, err := parseArgs(append(append([]string{}, full...), arg))
+			if err == nil {
+				t.Fatal("parseArgs accepted the argument")
+			}
+			if strings.Contains(err.Error(), canary) {
+				t.Errorf("error %q holds the rejected value", err)
+			}
+			if !strings.Contains(err.Error(), "command line") {
+				t.Errorf("error %q does not name the command line", err)
+			}
+		})
+	}
+}
+
+func TestRunNamesARejectedListenAddressWithoutItsValue(t *testing.T) {
+	for _, addr := range []string{canary, "127.0.0.1:" + canary} {
+		t.Run(addr, func(t *testing.T) {
+			var logs syncBuffer
+			err := run(t.Context(), []string{"-listen", addr, "-upsd", "127.0.0.1:3493", "-ups", "ups", "-state-dir", t.TempDir()}, newLogger(&logs))
+			if err == nil {
+				t.Fatal("run accepted the address")
+			}
+			if strings.Contains(err.Error(), canary) || strings.Contains(logs.String(), canary) {
+				t.Errorf("error %q or logs %q hold the rejected value", err, logs.String())
+			}
+			if !strings.Contains(err.Error(), "METRICS_ADDRESS") || !strings.Contains(err.Error(), "METRICS_PORT") {
+				t.Errorf("error %q does not name METRICS_ADDRESS and METRICS_PORT", err)
+			}
+		})
+	}
+}
+
+func TestRunRefusesATakenPort(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	addr := ln.Addr().String()
+	err = run(t.Context(), []string{"-listen", addr, "-upsd", "127.0.0.1:3493", "-ups", "ups", "-state-dir", t.TempDir()}, newLogger(io.Discard))
+	if err == nil || strings.Contains(err.Error(), addr) || !strings.Contains(err.Error(), "the port is in use") {
+		t.Errorf("run error = %v, want the fixed in-use class without the address", err)
 	}
 }
 

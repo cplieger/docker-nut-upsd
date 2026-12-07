@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -55,11 +56,9 @@ func parseArgs(args []string) (config, error) {
 	fs.StringVar(&c.stateDir, "state-dir", "", "directory the image's shell processes record their state in")
 	fs.StringVar(&c.user, "user", "", "user to switch to after binding, when started as root")
 	fs.BoolVar(&c.hostPoweroff, "host-poweroff", false, "SHUTDOWN_ON_BATTERY_CRITICAL")
-	if err := fs.Parse(args); err != nil {
-		return config{}, err
-	}
-	if fs.NArg() > 0 {
-		return config{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	// The flag package's error quotes the refused argument.
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
+		return config{}, errors.New("invalid command line; nut-exporter takes the flags lifecycle.sh builds")
 	}
 	for name, v := range map[string]string{"-listen": c.listen, "-upsd": c.upsd, "-ups": c.ups, "-state-dir": c.stateDir} {
 		if v == "" {
@@ -79,7 +78,7 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	}
 	ln, err := httpserver.Listen(ctx, httpserver.ListenSetting{Name: "METRICS_PORT", Addr: cfg.listen})
 	if err != nil {
-		return err
+		return listenError(err)
 	}
 	if err := writeReady(cfg.stateDir); err != nil {
 		_ = ln.Close()
@@ -106,6 +105,25 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	mux.Handle("GET /healthz", healthzHandler(upsd))
 	logger.Info("metrics exporter listening", "address", ln.Addr().String())
 	return httpserver.Run(ctx, newServer(mux, logger), ln)
+}
+
+// listenError replaces httpserver's listen error, which quotes the address and
+// the resolver's text, with the settings' names and a fixed class.
+func listenError(err error) error {
+	class := "cannot listen"
+	var addrErr *net.AddrError
+	var dnsErr *net.DNSError
+	switch {
+	case errors.Is(err, syscall.EADDRINUSE):
+		class = "the port is in use"
+	case errors.Is(err, syscall.EADDRNOTAVAIL):
+		class = "the address is not on this host"
+	case errors.Is(err, syscall.EACCES):
+		class = "permission denied"
+	case errors.As(err, &addrErr), errors.As(err, &dnsErr):
+		class = "not a host:port this host can listen on"
+	}
+	return fmt.Errorf("listen on METRICS_ADDRESS:METRICS_PORT: %s", class)
 }
 
 // newServer routes net/http's own error lines through logger at error level,

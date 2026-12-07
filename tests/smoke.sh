@@ -1237,8 +1237,8 @@ while IFS='|' read -r _dt_poll _dt_alert _dt_dead _dt_expect; do
     _dt_norm_alert=$(strip_leading_zeros "$_dt_alert")
     _dt_norm_dead=$(strip_leading_zeros "$_dt_dead")
     if ! printf '%s\n' "$_dt_out" | grep -Fq 'DEADTIME must be at least the larger of POLLFREQ and POLLFREQALERT' \
-      || ! printf '%s\n' "$_dt_out" | grep -Fq "deadtime=$_dt_norm_dead pollfreq=$_dt_norm_poll pollfreqalert=$_dt_norm_alert"; then
-      err "FAIL: DEADTIME poll-floor refusal did not report the normalized cross-field diagnostic"
+      || printf '%s\n' "$_dt_out" | grep -Eq "=($_dt_norm_dead|$_dt_norm_poll|$_dt_norm_alert)( |\$)"; then
+      err "FAIL: DEADTIME poll-floor refusal did not name the settings, or printed a value"
       err "$_dt_out"
       fail=1
     fi

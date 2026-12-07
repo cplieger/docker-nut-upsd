@@ -157,8 +157,7 @@ run_validations
 # usb_bus_required)
 # ---------------------------------------------------------------------------
 if usb_bus_required && [ ! -d /dev/bus/usb ]; then
-  printf 'level=error msg="/dev/bus/usb not found; this app requires it for USB drivers and treats drivers not categorised as serial-only or USB as requiring it while UPS_PORT is auto; bind-mount the host /dev/bus/usb directory into the container or set UPS_PORT to the serial device node" driver=%s port=%s\n' \
-    "$UPS_DRIVER" "$UPS_PORT" >&2
+  printf 'level=error msg="/dev/bus/usb not found; this app requires it for USB drivers and treats drivers not categorised as serial-only or USB as requiring it while UPS_PORT is auto; bind-mount the host /dev/bus/usb directory into the container or set UPS_PORT to the serial device node"\n' >&2
   exit 1
 fi
 
@@ -245,7 +244,7 @@ if usb_bus_required; then
       "$(log_value "$_chg_err")" >&2
   fi
 else
-  printf 'level=info msg="non-USB transport; skipping USB bus group setup" driver=%s port=%s\n' "$UPS_DRIVER" "$UPS_PORT" >&2
+  printf 'level=info msg="non-USB transport; skipping USB bus group setup"\n' >&2
 fi
 
 # ---------------------------------------------------------------------------
@@ -286,8 +285,9 @@ graceful_shutdown() {
 }
 trap graceful_shutdown TERM INT QUIT HUP
 
-printf 'level=info msg="starting NUT services" ups=%s driver=%s port=%s listen=%s:%s\n' \
-  "$UPS_NAME" "$UPS_DRIVER" "$UPS_PORT" "$API_ADDRESS" "$API_PORT" >&2
+# Only UPS_NAME: the driver, port and listen address are not yet accepted, and
+# a value the driver or upsd then refuses must not already be in the log.
+printf 'level=info msg="starting NUT services" ups=%s\n' "$UPS_NAME" >&2
 
 # start_nut_daemon LABEL TIMEOUT CMD...: start one NUT daemon bounded by
 # `timeout -k 5 TIMEOUT` (-k 5 hard-kills a child that ignores TERM at
@@ -313,7 +313,7 @@ start_nut_daemon() {
 # Before the NUT daemons, so a malformed METRICS_ADDRESS or a taken port stops
 # the boot before anything is started.
 if [ "$METRICS_PORT" -ne 0 ]; then
-  printf 'level=info msg="starting metrics exporter" listen="%s"\n' "$(log_value "$(metrics_listen_address)")" >&2
+  printf 'level=info msg="starting metrics exporter"\n' >&2
   start_metrics_exporter || {
     teardown_all
     exit 1
