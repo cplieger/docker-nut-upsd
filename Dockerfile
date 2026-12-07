@@ -8,7 +8,7 @@ FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e2
 
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
 
-RUN apk add --no-cache build-base clang gpgv patch perl pkgconf \
+RUN apk add --no-cache build-base clang curl gpgv patch perl pkgconf \
         libusb-dev openssl-dev linux-headers
 
 # renovate: datasource=github-releases depName=stephane/libmodbus
@@ -27,7 +27,7 @@ WORKDIR /build/libmodbus
 # 14400, and libmodbus says so only at debug -- docs/configuration.md warns
 # the operator (termios2 arrived in stephane/libmodbus#761). Remove once
 # upstream builds cleanly on musl.
-RUN wget -qO libmodbus.tar.gz \
+RUN curl -fsSL --connect-timeout 10 --max-time 300 --retry 3 --retry-all-errors --retry-delay 5 -o libmodbus.tar.gz \
       "https://github.com/stephane/libmodbus/releases/download/${LIBMODBUS_VERSION}/libmodbus-${LIBMODBUS_VERSION#v}.tar.gz" \
     && printf '%s  %s\n' "${LIBMODBUS_SHA256}" libmodbus.tar.gz | sha256sum -c - \
     && tar xz --strip-components=1 -f libmodbus.tar.gz \
@@ -51,9 +51,9 @@ WORKDIR /build/netsnmp
 # Release key 6E6718AEF1EB5C65C32D1B2A356BC0B552D53CAB is cross-checked
 # against net-snmp.org's published key, the SourceForge signature, and Ubuntu's keyserver.
 COPY netsnmp-release.gpg /usr/local/share/netsnmp-release.gpg
-RUN wget -qO netsnmp.tar.gz \
+RUN curl -fsSL --connect-timeout 10 --max-time 300 --retry 3 --retry-all-errors --retry-delay 5 -o netsnmp.tar.gz \
       "https://downloads.sourceforge.net/net-snmp/net-snmp-${NETSNMP_VERSION#v}.tar.gz" \
-    && wget -qO netsnmp.tar.gz.asc \
+    && curl -fsSL --connect-timeout 10 --max-time 300 --retry 3 --retry-all-errors --retry-delay 5 -o netsnmp.tar.gz.asc \
       "https://downloads.sourceforge.net/net-snmp/net-snmp-${NETSNMP_VERSION#v}.tar.gz.asc" \
     && printf '%s  %s\n' "${NETSNMP_SHA256}" netsnmp.tar.gz | sha256sum -c - \
     && gpgv --keyring /usr/local/share/netsnmp-release.gpg netsnmp.tar.gz.asc netsnmp.tar.gz \
@@ -92,9 +92,9 @@ COPY patches/cve-2026-54161-notifycmd-execvp.patch \
      patches/richcomm-libusb-context-reopen.patch \
      /build/patches/
 COPY nut-release.gpg /usr/local/share/nut-release.gpg
-RUN wget -qO nut.tar.gz \
+RUN curl -fsSL --connect-timeout 10 --max-time 300 --retry 3 --retry-all-errors --retry-delay 5 -o nut.tar.gz \
       "https://github.com/networkupstools/nut/releases/download/${NUT_VERSION}/nut-${NUT_VERSION#v}.tar.gz" \
-    && wget -qO nut.tar.gz.sig \
+    && curl -fsSL --connect-timeout 10 --max-time 300 --retry 3 --retry-all-errors --retry-delay 5 -o nut.tar.gz.sig \
       "https://github.com/networkupstools/nut/releases/download/${NUT_VERSION}/nut-${NUT_VERSION#v}.tar.gz.sig" \
     && gpgv --keyring /usr/local/share/nut-release.gpg nut.tar.gz.sig nut.tar.gz \
     && printf '%s  %s\n' "${NUT_SHA256}" nut.tar.gz | sha256sum -c - \
