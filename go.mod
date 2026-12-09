@@ -3,7 +3,7 @@ module github.com/cplieger/docker-nut-upsd
 go 1.27.5
 
 require (
-	github.com/cplieger/go/health/v2 v2.1.0-dev.2
+	github.com/cplieger/go/health/v2 v2.1.0-dev.3
 	github.com/cplieger/go/httpserver/v2 v2.0.0-dev.16
 	github.com/cplieger/go/measure/v2 v2.2.0-dev.2
 )
