@@ -16,6 +16,7 @@ const (
 	upsmonPIDFile      = "upsmon.pid"
 	poweroffPathFile   = "poweroff-path"
 	readyFile          = "exporter.ready"
+	drainFile          = "draining"
 )
 
 // maxStateBytes bounds a read of one state file; each holds one short line.
@@ -41,6 +42,12 @@ func (s wrapperState) read(name string) (value string, info os.FileInfo, ok bool
 	buf := make([]byte, maxStateBytes)
 	n, _ := f.Read(buf)
 	return strings.TrimSpace(string(buf[:n])), info, true
+}
+
+// draining reports whether PID 1 has entered teardown.
+func (s wrapperState) draining() bool {
+	_, _, ok := s.read(drainFile)
+	return ok
 }
 
 // driverRestarts is 0 until the comms watchdog records its first restart.

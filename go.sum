@@ -1,7 +1,9 @@
+github.com/cplieger/go/errcode v1.0.0-dev.2 h1:hF01h02boBFOCpbxlibmA6ihaozk52NIbtFhQIegn/8=
+github.com/cplieger/go/errcode v1.0.0-dev.2/go.mod h1:Nlix0YJ9gZH2HaZS/1XLrxyBIGNiGyF5wSBRXL87zSw=
 github.com/cplieger/go/health/v2 v2.1.0-dev.3 h1:5t+1Uv20WzEIF+m1pWavh2rI3hfT2BYw5Nb9bZlgHJ4=
 github.com/cplieger/go/health/v2 v2.1.0-dev.3/go.mod h1:X9I5HLjT+ENlg61hNPZWNDldiW3wXPG3anNmcBRNPPM=
-github.com/cplieger/go/httpserver/v2 v2.0.0-dev.16 h1:cY0c40shHSwzcNFfA/WSATVvnwyLWjCJGRD2ro6qiCs=
-github.com/cplieger/go/httpserver/v2 v2.0.0-dev.16/go.mod h1:9hLy9zR2SLEC/2SNIjcJNbqDFlS54THthyUQ5gIB3rk=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.4 h1:B2jELlyUHxYCADhPE5ysdg2RV5cJYnh5b/xa1LFaklU=
+github.com/cplieger/go/httpserver/v3 v3.0.0-dev.4/go.mod h1:do2d1JO+XRL18KAF7YhG7VTljewFlJ7kSHbMR5QTrSE=
 github.com/cplieger/go/measure/v2 v2.2.0-dev.2 h1:54K7wK1rRXrkacPWwARPMsoit4jARMMx8KM3SQwwDTI=
 github.com/cplieger/go/measure/v2 v2.2.0-dev.2/go.mod h1:5KNvS6lbl64bZnQ4tImipNXvHUXQWjjHo6nA92SEy20=
 github.com/cplieger/go/ssrf v1.1.0 h1:gyP7pYm1415RkHmIdod1YCvuX+I1xD1dXiRa8tvz8Bg=

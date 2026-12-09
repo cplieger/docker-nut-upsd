@@ -68,7 +68,7 @@ RUN curl -fsSL --connect-timeout 10 --max-time 300 --retry 3 --retry-all-errors 
        --enable-shared --with-openssl \
     && make -j"$(nproc)" -C snmplib \
     && make -C snmplib install \
-    && cp -r include/net-snmp /usr/include/ \
+    && cp -R include/net-snmp /usr/include/ \
     && install -D -m 644 netsnmp.pc /usr/lib/pkgconfig/netsnmp.pc \
     && mkdir -p /out/usr/share/licenses/net-snmp \
     && cp COPYING /out/usr/share/licenses/net-snmp/

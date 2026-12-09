@@ -96,7 +96,7 @@ Settings are environment variables in `compose.yaml`. The container reads them a
 | `LOWBATT_RUNTIME` | Seconds of runtime left at which the UPS counts as low. `0` turns this threshold off | Hardware default |
 | `SHUTDOWN_ON_BATTERY_CRITICAL` | Power off the machine running this container when the battery is critical | `false` |
 | `COMMS_WATCHDOG` | Restart the UPS driver when the UPS stops answering, such as after it drops off USB | `true` |
-| `METRICS_PORT` | Port the built-in exporter serves Prometheus metrics and `/healthz` on. `0` starts no exporter. Must differ from `API_PORT`. Published only if you map it | `9199` |
+| `METRICS_PORT` | Port the built-in exporter serves Prometheus metrics, `/healthz` and `/readyz` on. `0` starts no exporter. Must differ from `API_PORT`. Published only if you map it | `9199` |
 
 [Configuration](docs/configuration.md) lists every setting, including `UPS_DESC` and the exporter's `METRICS_ADDRESS`, and covers serial and network UPSes, low-battery thresholds, host shutdown and your own NUT config files.
 
@@ -110,7 +110,7 @@ Settings are environment variables in `compose.yaml`. The container reads them a
 | Port | Description |
 | --- | --- |
 | `3493` | The NUT protocol, for your NUT clients |
-| `9199` | Prometheus metrics at `/metrics` and the health check at `/healthz`, with no login. Publish it only to your monitoring network |
+| `9199` | Prometheus metrics at `/metrics`, the health check at `/healthz` and the readiness check at `/readyz`, with no login. Publish it only to your monitoring network |
 
 ## Security
 

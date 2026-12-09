@@ -300,17 +300,17 @@ an unlisted driver on a serial node|pasted-credential-canary|/dev/ttyS0-pasted-c
 CASES
 
 ENTRYPOINT="$SUBJECT"
-SERVICES_LINE=$(extract_range '^# Only UPS_NAME: ' '^printf .level=info msg="starting NUT services"' \
+SERVICES_LINE=$(extract_range '^# No setting.s value: ' '^printf .level=info msg="starting NUT services"' \
   "$WORK/starting-services.sh") || exit 1
 : >"$WORK/starting-services-stderr"
-env UPS_NAME=ups UPS_DRIVER=pasted-credential-canary UPS_PORT=pasted-credential-canary \
+env UPS_NAME=pasted-credential-canary UPS_DRIVER=pasted-credential-canary UPS_PORT=pasted-credential-canary \
   API_ADDRESS=pasted-credential-canary API_PORT=3493 \
   bash "$SERVICES_LINE" 2>"$WORK/starting-services-stderr"
 _svc_rc=$?
 [ "$_svc_rc" -eq 0 ] \
-  && grep -Fqx 'level=info msg="starting NUT services" ups=ups' "$WORK/starting-services-stderr" \
+  && grep -Fqx 'level=info msg="starting NUT services"' "$WORK/starting-services-stderr" \
   && ! grep -Fq 'pasted-credential-canary' "$WORK/starting-services-stderr" \
-  && ok 'the starting-services record names the UPS without the driver, port or listen values' \
+  && ok 'the starting-services record holds none of the name, driver, port or listen values' \
   || no 'starting-services record' "rc=$_svc_rc stderr=$(cat "$WORK/starting-services-stderr")"
 
 report

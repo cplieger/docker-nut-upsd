@@ -20,6 +20,8 @@ The image runs a small exporter that serves `GET /metrics` on `METRICS_PORT`, `9
 
 The exporter asks `upsd` for the UPS's variables at each scrape, with a 3-second bound. It also reads the state the image's own processes record, which covers the comms watchdog's driver restarts, the `upsmon` parent and the D-Bus poweroff check.
 
+The exporter matches each path exactly. Point your scraper at `/metrics`: another spelling, such as `//metrics` from a base URL that ends in `/`, answers 404 with a JSON error body and no redirect. When the container stops, a scrape already in flight has 1 second to finish and is cut off after that, so the scraper records a failed scrape. One scrape takes up to 3 seconds while `upsd` is slow to answer.
+
 | Series | Type | Labels | Meaning |
 | --- | --- | --- | --- |
 | `nut_upsd_upsd_up` | gauge | none | `1` when `upsd` answered the NUT protocol at this scrape |
@@ -104,9 +106,12 @@ The dashboard is versioned with the image, and the `grafana-dashboard.json` of r
 | Route | Method | Port | Login | Answers |
 | --- | --- | --- | --- | --- |
 | `/healthz` | `GET`, `HEAD` | `METRICS_PORT`, `9199` by default | none | `200 {"status":"ok"}`, or `503 {"status":"unhealthy","reasons":[...]}` |
-| `/metrics` | `GET` | the same port | none. Keep the port on your network | Prometheus text format |
+| `/readyz` | `GET`, `HEAD` | the same port | none | `200` while `upsd` serves the NUT protocol, or `503`, with an empty body |
+| `/metrics` | `GET`, `HEAD` | the same port | none. Keep the port on your network | Prometheus text format |
 
 **What healthy means.** `upsd` answers within 3 seconds with a fresh `ups.status` for the UPS. Stale data, a driver that is not connected or an `upsd` that does not answer makes the container unhealthy. A UPS on battery is still healthy, because the check reports the link to the UPS, not the power state. `/healthz` and the Docker healthcheck ask `upsd` the same question, so they give the same answer.
+
+**What ready means.** `upsd` answers the NUT protocol within 3 seconds, so your NUT clients on port 3493 are served. `/readyz` stays 200 while the UPS data is stale or the driver is not connected, because `upsd` still answers its clients and they see that state themselves; that is what `/healthz` reports. It answers 503 at boot until `upsd` starts, whenever `upsd` refuses connections or does not answer, and from the moment the container starts to stop, before it stops `upsd`. A check already waiting on `upsd` when the stop begins also answers 503.
 
 **Docker health.** The image checks itself every 30 seconds with `upsc <UPS_NAME>@<address>:<API_PORT> ups.status`, which asks `upsd` inside the container for the UPS status, on `API_ADDRESS` or on loopback for the default `0.0.0.0`. Docker marks the container unhealthy after 3 failures, and allows 135 seconds after a start. Docker's health status notifies nobody on its own, and Docker does not restart an unhealthy container. The comms watchdog restarts the driver after `COMMS_RECOVERY_TIMEOUT` seconds of stale data, and the container exits when `upsd` stops answering for about a minute, as [How docker-nut-upsd works](how-it-works.md) explains.
 
@@ -120,4 +125,4 @@ The dashboard is versioned with the image, and the `grafana-dashboard.json` of r
 
 Every NUT client also logs its own `COMMBAD` and `NOCOMM` events when it loses this server. A `upsmon` that hangs while its parent stays alive is not detected.
 
-**Probing from outside.** Check `GET http://<host>:9199/healthz` and pass on status 200 only. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 135 seconds after a first start. Publish the port to the prober's network first. With `METRICS_PORT=0`, probe TCP port 3493 instead, which proves only that `upsd` accepts connections. A Kubernetes liveness probe that must ignore the UPS link uses a `tcpSocket` probe on port 3493.
+**Probing from outside.** Check `GET http://<host>:9199/healthz` and pass on status 200 only. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 135 seconds after a first start. Publish the port to the prober's network first. With `METRICS_PORT=0`, probe TCP port 3493 instead, which proves only that `upsd` accepts connections. A Kubernetes readiness probe uses `httpGet` on `/readyz` at port 9199 with `timeoutSeconds: 5`, since the check waits up to 3 seconds for `upsd`. A Kubernetes liveness probe that must ignore the UPS link uses a `tcpSocket` probe on port 3493.

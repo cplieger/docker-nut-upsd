@@ -144,8 +144,10 @@ wait_for_pidfile() {
   # A status above 1 is a trapped signal; the teardown trap owns that outcome.
   case "$_wf_rc" in
     1)
-      printf 'level=error msg="%s did not confirm a live PID for the expected binary in time" path=%s polls=%d interval=%s\n' \
-        "$1" "$2" "$PIDFILE_POLL_MAX" "$PIDFILE_POLL_INTERVAL" >&2
+      # No path: the driver's is built from UPS_DRIVER and UPS_NAME, which a
+      # mounted ups.conf.user may not have accepted.
+      printf 'level=error msg="%s did not confirm a live PID for the expected binary in time" polls=%d interval=%s\n' \
+        "$1" "$PIDFILE_POLL_MAX" "$PIDFILE_POLL_INTERVAL" >&2
       ;;
   esac
   return "$_wf_rc"
@@ -454,13 +456,13 @@ dbus_poweroff_path_ok() {
   # dbus-send spawns no fd-holding grandchildren, so this capture cannot wait
   # past the bounded command. The redirect is on the brace group so that past
   # `timeout 5` the reporting shell's signal-death line still lands in detail=.
-  _dbus_reply=$({ timeout 5 dbus-send --system --print-reply \
+  if ! _dbus_reply=$({ timeout 5 dbus-send --system --print-reply \
     --reply-timeout="$DBUS_PROBE_REPLY_TIMEOUT_MS" \
     --dest=org.freedesktop.login1 /org/freedesktop/login1 \
-    org.freedesktop.login1.Manager.CanPowerOff; } 2>&1) || {
+    org.freedesktop.login1.Manager.CanPowerOff; } 2>&1); then
     _dbus_detail="$_dbus_reply"
     return 1
-  }
+  fi
   case "$_dbus_reply" in
     *'string "yes"'*) return 0 ;;
     *)
@@ -512,6 +514,8 @@ readonly DRIVER_RESTARTS_STATE=driver-restarts
 readonly UPSMON_PID_STATE=upsmon.pid
 readonly POWEROFF_PATH_STATE=poweroff-path
 readonly EXPORTER_READY_STATE=exporter.ready
+# shellcheck disable=SC2034  # read by entrypoint.sh, which sources this file
+readonly EXPORTER_DRAIN_STATE=draining
 readonly EXPORTER_BIN=/usr/local/bin/nut-exporter
 # Seconds start_metrics_exporter waits for the exporter to bind.
 readonly EXPORTER_START_TIMEOUT=10

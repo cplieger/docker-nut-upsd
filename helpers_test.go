@@ -11,8 +11,8 @@ import (
 	"github.com/cplieger/go/measure/v2"
 )
 
-// fakeUpsd answers LIST VAR for one UPS the way upsd does (RFC 9271): the
-// variables in order, or a single ERR line when errCode is set.
+// fakeUpsd answers LIST VAR and GET VAR for one UPS the way upsd does (RFC
+// 9271): the variables, or a single ERR line when errCode is set.
 type fakeUpsd struct {
 	ln      net.Listener
 	ups     string
@@ -20,6 +20,8 @@ type fakeUpsd struct {
 	vars    [][2]string
 	errCode string
 	got     []string
+	held    chan struct{}
+	release chan struct{}
 }
 
 func newFakeUpsd(t *testing.T, ups string) *fakeUpsd {
@@ -52,6 +54,15 @@ func (f *fakeUpsd) set(vars [][2]string, errCode string) {
 	f.vars, f.errCode = vars, errCode
 }
 
+// holdNextReply makes the next query wait for release, after it signals held.
+func (f *fakeUpsd) holdNextReply() (held <-chan struct{}, release func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h, rel := make(chan struct{}), make(chan struct{})
+	f.held, f.release = h, rel
+	return h, sync.OnceFunc(func() { close(rel) })
+}
+
 func (f *fakeUpsd) requests() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -70,11 +81,29 @@ func (f *fakeUpsd) serve(conn net.Conn) {
 		f.mu.Lock()
 		f.got = append(f.got, line)
 		vars, errCode := f.vars, f.errCode
+		held, release := f.held, f.release
+		f.held, f.release = nil, nil
 		f.mu.Unlock()
+		if held != nil && line != "LOGOUT" {
+			close(held)
+			<-release
+		}
+		varName, isGet := strings.CutPrefix(line, "GET VAR "+f.ups+" ")
 		switch {
 		case line == "LOGOUT":
 			_, _ = fmt.Fprint(conn, "OK Goodbye\n")
 			return
+		case isGet && errCode != "":
+			_, _ = fmt.Fprintf(conn, "ERR %s\n", errCode)
+		case isGet:
+			reply := "ERR VAR-NOT-SUPPORTED\n"
+			for _, kv := range vars {
+				if kv[0] == varName {
+					v := strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(kv[1])
+					reply = fmt.Sprintf("VAR %s %s \"%s\"\n", f.ups, kv[0], v)
+				}
+			}
+			_, _ = fmt.Fprint(conn, reply)
 		case line != "LIST VAR "+f.ups:
 			_, _ = fmt.Fprint(conn, "ERR UNKNOWN-COMMAND\n")
 		case errCode != "":
