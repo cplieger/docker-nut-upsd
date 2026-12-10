@@ -16,28 +16,24 @@ import (
 // startExporter runs the exporter against upsdAddr and returns its listen address once the ready file exists.
 func startExporter(t *testing.T, upsdAddr string) string {
 	t.Helper()
-	addr, _ := startExporterUntil(t, context.Background(), upsdAddr, t.TempDir())
-	return addr
+	return startExporterUntil(t, context.Background(), upsdAddr, t.TempDir())
 }
 
 // startExporterUntil is startExporter with the state directory and a context
-// whose end stops the exporter as SIGTERM does; done yields run's result.
-func startExporterUntil(t *testing.T, parent context.Context, upsdAddr, dir string) (addr string, done <-chan error) {
+// whose end stops the exporter as SIGTERM does.
+func startExporterUntil(t *testing.T, parent context.Context, upsdAddr, dir string) string {
 	t.Helper()
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr = probe.Addr().String()
+	addr := probe.Addr().String()
 	_ = probe.Close()
 
 	ctx, cancel := context.WithCancel(parent)
-	result := make(chan error, 1)
 	returned := make(chan error, 1)
 	go func() {
-		err := run(ctx, []string{"-listen", addr, "-upsd", upsdAddr, "-ups", "ups", "-state-dir", dir}, newLogger(io.Discard))
-		result <- err
-		returned <- err
+		returned <- run(ctx, []string{"-listen", addr, "-upsd", upsdAddr, "-ups", "ups", "-state-dir", dir}, newLogger(io.Discard))
 	}()
 	t.Cleanup(func() {
 		cancel()
@@ -50,7 +46,7 @@ func startExporterUntil(t *testing.T, parent context.Context, upsdAddr, dir stri
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		if _, err := os.Stat(filepath.Join(dir, readyFile)); err == nil {
-			return addr, result
+			return addr
 		}
 		if time.Now().After(deadline) {
 			t.Fatal("no ready file within 5s")
