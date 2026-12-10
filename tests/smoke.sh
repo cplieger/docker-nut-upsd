@@ -1508,7 +1508,7 @@ DBUS_OUTER_TIMEOUT_S=$(awk '
 DBUS_REDIRECT_GROUPED=$(awk '
   /^dbus_poweroff_path_ok\(\)/ { inside = 1 }
   inside && /_dbus_reply=\$\(\{ timeout [0-9]+ dbus-send/ { assignment = 1 }
-  assignment && /; \} 2>&1\) \|\| \{/ { print "yes"; exit }
+  assignment && /; \} 2>&1\); then$/ { print "yes"; exit }
   inside && /^}/ { exit }
 ' /usr/local/bin/lifecycle.sh)
 if [ "$DBUS_REDIRECT_GROUPED" != yes ]; then

@@ -173,7 +173,9 @@ set -eu
 UPSMON_PID="$DRIVE_UPSMON_PID"
 WATCHDOG_PID=5151
 DBUS_PROBE_PID=6262
+EXPORTER_DRAIN_STATE=draining
 
+write_wrapper_state() { printf 'state %s=%s\n' "$1" "$2" >>"$EVENTS"; }
 kill() { printf 'kill %s\n' "$1" >>"$EVENTS"; }
 wait() { printf 'wait %s\n' "$1" >>"$EVENTS"; }
 stop_services() { printf 'stop-services upsmon=%s\n' "${1-unset}" >>"$EVENTS"; }
@@ -199,6 +201,7 @@ run_teardown() {
 run_teardown 4242
 
 cat >"$WORK/expected-teardown-events" <<'EXPECTED'
+state draining=1
 kill 5151
 wait 5151
 kill 6262
@@ -208,12 +211,13 @@ EXPECTED
 
 [ "$RUN_RC" -eq 0 ] \
   && cmp -s "$WORK/expected-teardown-events" "$WORK/events" \
-  && ok 'teardown_all signals and reaps workers before services, naming the upsmon it supervises' \
+  && ok 'teardown_all marks the exporter draining, then signals and reaps workers before services, naming the upsmon it supervises' \
   || no 'teardown_all worker lifecycle ordering' "rc=$RUN_RC events=$(tr '\n' ' ' <"$WORK/events") stderr=$(cat "$WORK/stderr")"
 
 run_teardown ''
 
 cat >"$WORK/expected-teardown-reaped" <<'EXPECTED'
+state draining=1
 kill 5151
 wait 5151
 kill 6262
@@ -231,11 +235,13 @@ cat >"$WORK/drive-teardown-budget.sh" <<'DRIVER'
 set -eu
 WATCHDOG_PID=5151
 DBUS_PROBE_PID=6262
+EXPORTER_DRAIN_STATE=draining
 elapsed=0
 
 advance_clock() {
   elapsed=$(awk -v current="$elapsed" -v delta="$1" 'BEGIN { print current + delta }')
 }
+write_wrapper_state() { :; }
 kill() { return 0; }
 wait() { return 0; }
 sleep() { advance_clock "$1"; }
@@ -488,7 +494,9 @@ cat >"$WORK/drive-teardown-signal.sh" <<'DRIVER'
 set -eu
 WATCHDOG_PID=5151
 DBUS_PROBE_PID=6262
+EXPORTER_DRAIN_STATE=draining
 
+write_wrapper_state() { printf 'state %s=%s\n' "$1" "$2" >>"$EVENTS"; }
 kill() { printf 'kill %s\n' "$1" >>"$EVENTS"; }
 wait() {
   printf 'wait %s\n' "$1" >>"$EVENTS"
@@ -574,6 +582,7 @@ else
 fi
 
 cat >"$WORK/expected-events" <<'EXPECTED'
+state draining=1
 kill 5151
 wait 5151
 kill 6262

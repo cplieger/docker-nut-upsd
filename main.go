@@ -1,7 +1,7 @@
 // Command nut-exporter serves the UPS state upsd reports, and the state the
 // image's own shell processes record, as Prometheus metrics on GET /metrics,
-// and the image's health verdict on GET /healthz. entrypoint.sh starts it,
-// validates its settings and supervises it.
+// the image's health verdict on GET /healthz and whether upsd serves on GET
+// /readyz. entrypoint.sh starts it, validates its settings and supervises it.
 package main
 
 import (
@@ -11,32 +11,34 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
-	"net/http"
 	"os"
 	"os/signal"
 	"os/user"
 	"path/filepath"
 	"strconv"
 	"syscall"
-	"time"
 
-	"github.com/cplieger/go/httpserver/v2"
+	"github.com/cplieger/go/httpserver/v3"
 	"github.com/cplieger/go/measure/v2"
 )
 
 func main() {
-	logger := newLogger(os.Stderr)
-	if err := serve(logger); err != nil {
-		logger.Error("metrics exporter stopped", "err", err.Error())
-		os.Exit(1)
-	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	code := exporterMain(ctx, os.Args[1:], os.Stderr)
+	stop()
+	os.Exit(code)
 }
 
-func serve(logger *slog.Logger) error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-	return run(ctx, os.Args[1:], logger)
+// exporterMain installs the logger, serves until ctx ends and returns the
+// process exit code.
+func exporterMain(ctx context.Context, args []string, stderr io.Writer) int {
+	logger := newLogger(stderr)
+	routeStdLog(logger)
+	if err := run(ctx, args, logger); err != nil {
+		logger.Error("metrics exporter stopped", "err", err.Error())
+		return 1
+	}
+	return 0
 }
 
 // config is the exporter's command line, which entrypoint.sh builds from the
@@ -50,7 +52,7 @@ func parseArgs(args []string) (config, error) {
 	var c config
 	fs := flag.NewFlagSet("nut-exporter", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	fs.StringVar(&c.listen, "listen", "", "host:port to serve /metrics on")
+	fs.StringVar(&c.listen, "listen", "", "host:port to serve /metrics, /healthz and /readyz on")
 	fs.StringVar(&c.upsd, "upsd", "", "host:port of upsd")
 	fs.StringVar(&c.ups, "ups", "", "UPS name upsd serves")
 	fs.StringVar(&c.stateDir, "state-dir", "", "directory the image's shell processes record their state in")
@@ -60,6 +62,8 @@ func parseArgs(args []string) (config, error) {
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
 		return config{}, errors.New("invalid command line; nut-exporter takes the flags lifecycle.sh builds")
 	}
+	// ListenOps opens nothing for an address ListenAddr reads as blank.
+	c.listen = httpserver.ListenAddr(c.listen, "")
 	for name, v := range map[string]string{"-listen": c.listen, "-upsd": c.upsd, "-ups": c.ups, "-state-dir": c.stateDir} {
 		if v == "" {
 			return config{}, fmt.Errorf("%s is required", name)
@@ -68,95 +72,99 @@ func parseArgs(args []string) (config, error) {
 	return c, nil
 }
 
-// run binds the listener first, so a malformed address or a taken port fails
-// before the ready file exists, and entrypoint.sh, which waits for that file,
-// stops the boot.
+// run binds the listener before it writes the ready file, so a malformed
+// address or a taken port fails before that file exists, and entrypoint.sh,
+// which waits for it, stops the boot.
 func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	cfg, err := parseArgs(args)
 	if err != nil {
 		return err
 	}
-	ln, err := httpserver.Listen(ctx, httpserver.ListenSetting{Name: "METRICS_PORT", Addr: cfg.listen})
-	if err != nil {
-		return listenError(err)
-	}
-	if err := writeReady(cfg.stateDir); err != nil {
-		_ = ln.Close()
-		return err
-	}
-	if err := dropPrivileges(cfg.user); err != nil {
-		_ = ln.Close()
-		return err
-	}
+	// Ending ctx closes the ops listener on every return before RunWithOps
+	// takes it.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
 	reg := measure.NewRegistry(metricPrefix)
 	upsd := upsdClient{addr: cfg.upsd, ups: cfg.ups}
-	exp := newExporter(upsd, wrapperState{dir: cfg.stateDir, proc: "/proc"}, cfg.hostPoweroff)
-	if err := exp.register(reg); err != nil {
-		_ = ln.Close()
+	state := wrapperState{dir: cfg.stateDir, proc: "/proc"}
+	exp := newExporter(upsd, state, cfg.hostPoweroff)
+	if err = exp.register(reg); err != nil {
 		return fmt.Errorf("register metrics: %w", err)
 	}
-	if err := registerBuildInfo(reg); err != nil {
-		_ = ln.Close()
+	if err = registerBuildInfo(reg); err != nil {
 		return fmt.Errorf("register build info: %w", err)
 	}
-	mux := http.NewServeMux()
-	mux.Handle("GET /metrics", reg.Handler())
-	mux.Handle("GET /healthz", healthzHandler(upsd))
-	logger.Info("metrics exporter listening", "address", ln.Addr().String())
-	return httpserver.Run(ctx, newServer(mux, logger), ln)
-}
-
-// listenError replaces httpserver's listen error, which quotes the address and
-// the resolver's text, with the settings' names and a fixed class.
-func listenError(err error) error {
-	class := "cannot listen"
-	var addrErr *net.AddrError
-	var dnsErr *net.DNSError
-	switch {
-	case errors.Is(err, syscall.EADDRINUSE):
-		class = "the port is in use"
-	case errors.Is(err, syscall.EADDRNOTAVAIL):
-		class = "the address is not on this host"
-	case errors.Is(err, syscall.EACCES):
-		class = "permission denied"
-	case errors.As(err, &addrErr), errors.As(err, &dnsErr):
-		class = "not a host:port this host can listen on"
+	ops, err := httpserver.ListenOps(ctx, httpserver.OpsConfig{
+		Setting: "METRICS_ADDRESS:METRICS_PORT",
+		Addr:    cfg.listen,
+		Metrics: reg.Handler(),
+		Healthz: healthzHandler(upsd),
+		Readyz:  readyzHandler(upsd, state, ctx.Done()),
+		Logger:  logger,
+	})
+	if err != nil {
+		return err
 	}
-	return fmt.Errorf("listen on METRICS_ADDRESS:METRICS_PORT: %s", class)
+	if err := writeReady(cfg.stateDir); err != nil {
+		return err
+	}
+	if err := dropPrivileges(cfg.user); err != nil {
+		return err
+	}
+	logger.Info("metrics exporter listening", "address", ops.Addr().String())
+	return httpserver.RunWithOps(ctx, ops)
 }
 
-// newServer routes net/http's own error lines through logger at error level,
-// so they carry level= like every other record.
-func newServer(h http.Handler, logger *slog.Logger) *http.Server {
-	srv := httpserver.New(h)
-	srv.ReadTimeout = 10 * time.Second
-	srv.WriteTimeout = 10 * time.Second
-	srv.ErrorLog = slog.NewLogLogger(logger.Handler(), slog.LevelError)
-	return srv
+// routeStdLog makes logger the default and logs the log package's lines at
+// error level. ListenOps leaves the ops server's ErrorLog nil, so net/http
+// writes its own lines, a retried accept failure among them, through the log
+// package (net/http Server.logf).
+func routeStdLog(logger *slog.Logger) {
+	slog.SetLogLoggerLevel(slog.LevelError)
+	slog.SetDefault(logger)
 }
 
+// writeReady's error names -state-dir and a fixed class: the PathError's text
+// holds the directory, which the operator may have set by hand.
 func writeReady(dir string) error {
-	if err := os.WriteFile(filepath.Join(dir, readyFile), nil, 0o600); err != nil {
-		return fmt.Errorf("write ready file: %w", err)
+	err := os.WriteFile(filepath.Join(dir, readyFile), nil, 0o600)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, os.ErrNotExist):
+		return errors.New("-state-dir: could not write the ready file: no such directory")
+	case errors.Is(err, os.ErrPermission):
+		return errors.New("-state-dir: could not write the ready file: permission denied")
+	case errors.Is(err, syscall.ENOTDIR):
+		return errors.New("-state-dir: could not write the ready file: not a directory")
 	}
-	return nil
+	return errors.New("-state-dir: could not write the ready file")
 }
+
+// geteuid is os.Geteuid; a test that runs unprivileged reaches the root path
+// through it.
+var geteuid = os.Geteuid
 
 // dropPrivileges switches a root process to name's user and group. The
 // exporter needs root only to bind a port below 1024.
 func dropPrivileges(name string) error {
-	if name == "" || os.Geteuid() != 0 {
+	if name == "" || geteuid() != 0 {
 		return nil
 	}
+	// Each error is the flag and a fixed class: user.Lookup's text holds the
+	// name.
 	u, err := user.Lookup(name)
+	if errors.As(err, new(user.UnknownUserError)) {
+		return errors.New("-user: no such user")
+	}
 	if err != nil {
-		return fmt.Errorf("look up user %s: %w", name, err)
+		return errors.New("-user: user lookup failed")
 	}
 	uid, uidErr := strconv.Atoi(u.Uid)
 	gid, gidErr := strconv.Atoi(u.Gid)
-	if err := errors.Join(uidErr, gidErr); err != nil {
-		return fmt.Errorf("user %s: %w", name, err)
+	if uidErr != nil || gidErr != nil {
+		return errors.New("-user: the user's uid or gid is not numeric")
 	}
 	if err := syscall.Setgroups([]int{gid}); err != nil {
 		return fmt.Errorf("set groups: %w", err)

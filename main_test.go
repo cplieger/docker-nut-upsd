@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -42,6 +44,10 @@ func TestParseArgsRequiresEverySetting(t *testing.T) {
 	}
 	if _, err := parseArgs(append(full, "extra")); err == nil {
 		t.Error("a stray argument was accepted")
+	}
+	// ListenOps reads a blank address as the listener turned off.
+	if _, err := parseArgs(append(append([]string{}, full...), "-listen", " \u200b\t")); err == nil {
+		t.Error("a -listen of only spaces and invisible runes was accepted")
 	}
 }
 
@@ -100,7 +106,7 @@ func TestRunRefusesATakenPort(t *testing.T) {
 	defer ln.Close()
 	addr := ln.Addr().String()
 	err = run(t.Context(), []string{"-listen", addr, "-upsd", "127.0.0.1:3493", "-ups", "ups", "-state-dir", t.TempDir()}, newLogger(io.Discard))
-	if err == nil || strings.Contains(err.Error(), addr) || !strings.Contains(err.Error(), "the port is in use") {
+	if err == nil || strings.Contains(err.Error(), addr) || !strings.Contains(err.Error(), "port already in use") {
 		t.Errorf("run error = %v, want the fixed in-use class without the address", err)
 	}
 }
@@ -169,11 +175,21 @@ func TestRunServesMetricsAfterTheReadyFile(t *testing.T) {
 	}
 }
 
-func TestServerLogsNetHTTPErrorsAtErrorLevel(t *testing.T) {
+// The ops listener's server has no ErrorLog, so net/http writes its own lines
+// through the log package; a handler panic outside Recoverer is one of them.
+// exporterMain installs that bridge before it reads its command line, so a
+// refused one still leaves it in place.
+func TestNetHTTPLinesThroughTheLogPackageOpenWithLevelError(t *testing.T) {
+	restoreStdLog(t)
 	var buf syncBuffer
-	srv := newServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		panic("boom")
-	}), newLogger(&buf))
+	if code := exporterMain(t.Context(), []string{"-not-a-flag"}, &buf); code != 1 {
+		t.Fatalf("exporterMain with a refused command line = %d, want 1", code)
+	}
+
+	srv := &http.Server{
+		Handler:           http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") }),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -189,9 +205,23 @@ func TestServerLogsNetHTTPErrorsAtErrorLevel(t *testing.T) {
 	for !strings.Contains(buf.String(), "boom") && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if got := buf.String(); !strings.HasPrefix(got, `level=error msg="http: panic serving`) {
-		t.Errorf("net/http's panic record = %q, want it to open with level=error", got)
+	_, panicRecord, _ := strings.Cut(buf.String(), "\n")
+	if !strings.HasPrefix(panicRecord, `level=error msg="http: panic serving`) {
+		t.Errorf("records after the stopped record = %q, want net/http's panic record opening with level=error", panicRecord)
 	}
+}
+
+// restoreStdLog puts back the process-wide loggers routeStdLog replaces.
+func restoreStdLog(t *testing.T) {
+	t.Helper()
+	prevDefault, prevWriter, prevFlags := slog.Default(), log.Writer(), log.Flags()
+	prevLevel := slog.SetLogLoggerLevel(slog.LevelInfo)
+	t.Cleanup(func() {
+		slog.SetDefault(prevDefault)
+		slog.SetLogLoggerLevel(prevLevel)
+		log.SetOutput(prevWriter)
+		log.SetFlags(prevFlags)
+	})
 }
 
 // syncBuffer is a buffer the server's goroutines and the test share.
@@ -220,5 +250,27 @@ func TestLoggerOpensEachRecordWithItsLevel(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
 	if len(lines) != 2 || lines[0] != `level=error msg="metrics exporter stopped" err=boom` || lines[1] != "level=info msg=listening" {
 		t.Errorf("records = %q", lines)
+	}
+}
+
+// The ops router matches each path exactly: a scraper joined to //metrics
+// gets a 404, never a redirect to /metrics.
+func TestMetricsIsServedOnlyAtItsExactPath(t *testing.T) {
+	upsd := newFakeUpsd(t, "ups")
+	upsd.set([][2]string{{"ups.status", "OL"}}, "")
+	addr := startExporter(t, upsd.ln.Addr().String())
+	client := &http.Client{
+		Timeout:       5 * time.Second,
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	for path, want := range map[string]int{"/metrics": http.StatusOK, "//metrics": http.StatusNotFound} {
+		resp, err := client.Get("http://" + addr + path)
+		if err != nil {
+			t.Fatalf("GET %s: %v", path, err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("GET %s = %d (Location %q), want %d", path, resp.StatusCode, resp.Header.Get("Location"), want)
+		}
 	}
 }

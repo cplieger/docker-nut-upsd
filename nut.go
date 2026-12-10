@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// errUPSData is upsd answering LIST VAR with an ERR reply, such as DATA-STALE
+// errUPSData is a well-formed upsd ERR reply (errReply), such as DATA-STALE
 // or DRIVER-NOT-CONNECTED: the server is up and the UPS data is not usable.
 var errUPSData = errors.New("upsd has no usable data for the UPS")
 
@@ -32,25 +32,79 @@ type upsdClient struct {
 // when upsd answered with an ERR reply; any other error means upsd did not
 // answer the protocol.
 func (c upsdClient) listVars(ctx context.Context) (map[string]string, error) {
+	var vars map[string]string
+	err := c.exchange(ctx, "LIST VAR "+c.ups, func(r *bufio.Reader) (err error) {
+		vars, err = readVarList(r, c.ups)
+		return err
+	})
+	return vars, err
+}
+
+// probeStatus asks upsd for ups.status alone, so the answer is one line
+// whatever the UPS's inventory. Its error is listVars's.
+func (c upsdClient) probeStatus(ctx context.Context) error {
+	return c.exchange(ctx, "GET VAR "+c.ups+" ups.status", func(r *bufio.Reader) error {
+		return readVar(r, c.ups, "ups.status")
+	})
+}
+
+// exchange sends one command on a fresh connection, reads its answer with
+// read, and logs out after a well-formed one.
+func (c upsdClient) exchange(ctx context.Context, cmd string, read func(*bufio.Reader) error) error {
 	ctx, cancel := context.WithTimeout(ctx, upsdTimeout)
 	defer cancel()
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "tcp", c.addr)
 	if err != nil {
-		return nil, fmt.Errorf("connect to upsd: %w", err)
+		return fmt.Errorf("connect to upsd: %w", err)
 	}
 	defer conn.Close()
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	}
-	if _, err = fmt.Fprintf(conn, "LIST VAR %s\n", c.ups); err != nil {
-		return nil, fmt.Errorf("send LIST VAR: %w", err)
+	if _, err = fmt.Fprintf(conn, "%s\n", cmd); err != nil {
+		return fmt.Errorf("send to upsd: %w", err)
 	}
-	vars, err := readVarList(bufio.NewReaderSize(conn, maxLineLen), c.ups)
+	err = read(bufio.NewReaderSize(conn, maxLineLen))
 	if err == nil || errors.Is(err, errUPSData) {
 		_, _ = fmt.Fprint(conn, "LOGOUT\n")
 	}
-	return vars, err
+	return err
+}
+
+// errReply reads line as an error reply, RFC 9271 section 4.3.2: ERR
+// <error-name> [<extra>], the name one word of A-Z and hyphen. It wraps
+// errUPSData for a well-formed one; isErr is false for a line that is not ERR.
+func errReply(line string) (isErr bool, err error) {
+	rest, isErr := strings.CutPrefix(line, "ERR ")
+	if !isErr {
+		return false, nil
+	}
+	name, _, _ := strings.Cut(rest, " ")
+	if name == "" || strings.Trim(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZ-") != "" {
+		return true, fmt.Errorf("malformed upsd ERR reply %q", line)
+	}
+	return true, fmt.Errorf("%w: %s", errUPSData, name)
+}
+
+// readVar parses the answer to GET VAR <ups> <name>, RFC 9271: one VAR line
+// for that variable, or one ERR line.
+func readVar(r *bufio.Reader, ups, want string) error {
+	line, err := readLine(r)
+	if err != nil {
+		return err
+	}
+	if isErr, replyErr := errReply(line); isErr {
+		return replyErr
+	}
+	name, _, err := parseVarLine(line, ups)
+	if err != nil {
+		return err
+	}
+	if name != want {
+		return fmt.Errorf("upsd answered GET VAR %s with %s", want, name)
+	}
+	return nil
 }
 
 // readVarList parses the answer to LIST VAR <ups>, RFC 9271:
@@ -60,8 +114,8 @@ func readVarList(r *bufio.Reader, ups string) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if code, ok := strings.CutPrefix(line, "ERR "); ok {
-		return nil, fmt.Errorf("%w: %s", errUPSData, code)
+	if isErr, replyErr := errReply(line); isErr {
+		return nil, replyErr
 	}
 	if line != "BEGIN LIST VAR "+ups {
 		return nil, fmt.Errorf("unexpected upsd reply %q", line)

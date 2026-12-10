@@ -265,12 +265,14 @@ WATCHDOG_PID=""
 DBUS_PROBE_PID=""
 EXPORTER_PID=""
 
-# teardown_all: the one teardown sequence every exit path shares - reap both
-# background loops, then stop the NUT daemons. Exit codes stay with the callers.
+# teardown_all: the one teardown sequence every exit path shares - turn the
+# exporter's /readyz to 503, reap both background loops, then stop the NUT
+# daemons. Exit codes stay with the callers.
 teardown_all() {
   trap '' TERM INT QUIT HUP
   # Fail-soft so diagnostics cannot skip any stop control.
   set +e
+  write_wrapper_state "$EXPORTER_DRAIN_STATE" 1
   stop_bg_pid "${WATCHDOG_PID:-}"
   stop_bg_pid "${DBUS_PROBE_PID:-}"
   stop_bg_pid "${EXPORTER_PID:-}"
@@ -285,9 +287,9 @@ graceful_shutdown() {
 }
 trap graceful_shutdown TERM INT QUIT HUP
 
-# Only UPS_NAME: the driver, port and listen address are not yet accepted, and
-# a value the driver or upsd then refuses must not already be in the log.
-printf 'level=info msg="starting NUT services" ups=%s\n' "$UPS_NAME" >&2
+# No setting's value: none is accepted until the daemon that reads it starts,
+# and a value one then refuses must not already be in the log.
+printf 'level=info msg="starting NUT services"\n' >&2
 
 # start_nut_daemon LABEL TIMEOUT CMD...: start one NUT daemon bounded by
 # `timeout -k 5 TIMEOUT` (-k 5 hard-kills a child that ignores TERM at
@@ -331,9 +333,14 @@ fi
 start_nut_daemon "upsdrvctl" 90 /usr/sbin/upsdrvctl start
 # NUT drivers write /var/run/nut/<driver>-<ups>.pid on successful start.
 wait_for_pidfile "UPS driver" "$(driver_pidfile)" "$(driver_binary)" || {
+  if user_override_present ups.conf; then
+    printf 'level=error msg="the UPS driver PID file did not appear; the mounted ups.conf.user section name and driver directive must equal UPS_NAME and UPS_DRIVER" file=ups.conf.user\n' >&2
+  fi
   teardown_all
   exit 1
 }
+# The driver wrote the PID file its name and UPS_NAME make up, so both hold.
+printf 'level=info msg="UPS driver started" ups=%s\n' "$UPS_NAME" >&2
 
 start_nut_daemon "upsd" 30 /usr/sbin/upsd
 wait_for_pidfile "upsd" "/var/run/nut/upsd.pid" /usr/sbin/upsd || {

@@ -6,7 +6,7 @@ This page covers how docker-nut-upsd protects its ports and credentials, how TLS
 
 NUT clients decide when to shut down from the status that `upsd` serves. Anyone who can reach port 3493 can read the UPS status without a password, and the `admin` account can force a shutdown of every client. Protect port 3493 with strong `API_PASSWORD` and `ADMIN_PASSWORD` values, and restrict who can reach the port. A Synology NAS logs in only as `monuser` with `secret`, so where one follows this server, restricting the port is the protection that remains.
 
-The exporter on `METRICS_PORT`, `9199` by default, serves `/metrics` and `/healthz` with no login. It is read-only. It shows the UPS state port 3493 already gives anyone, plus the watchdog, `upsmon` and poweroff check state, and it accepts no command. The compose example does not publish it. Publish it only to your monitoring network, or set `METRICS_PORT=0` to run no exporter. After it binds its port, the exporter runs as the `nut` user.
+The exporter on `METRICS_PORT`, `9199` by default, serves `/metrics`, `/healthz` and `/readyz` with no login. It is read-only. It shows the UPS state port 3493 already gives anyone, plus the watchdog, `upsmon` and poweroff check state, and it accepts no command. The compose example does not publish it. Publish it only to your monitoring network, or set `METRICS_PORT=0` to run no exporter. After it binds its port, the exporter runs as the `nut` user.
 
 The generated `admin` password and the internal monitor password are kept in `/var/run/nut-secrets`, a directory only root can read. They are written to a temporary file and renamed into place.
 
