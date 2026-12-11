@@ -8,7 +8,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/cplieger/go/measure/v2"
+	"github.com/cplieger/go/measure/v3"
 )
 
 // fakeUpsd answers LIST VAR and GET VAR for one UPS the way upsd does (RFC
