@@ -131,6 +131,23 @@ func TestStaleDataServesNoUPSState(t *testing.T) {
 	}
 }
 
+func TestFailedReadAfterFreshServesNoUPSState(t *testing.T) {
+	upsd := newFakeUpsd(t, "ups")
+	exp := testExporter(t, upsd, t.TempDir())
+	upsd.set([][2]string{{"ups.status", "OL"}}, "")
+	if got := gather(t, exp); got["nut_upsd_ups_status|OL"] != 1 {
+		t.Fatalf("fresh data: ups_status{flag=\"OL\"} = %v, want 1", got["nut_upsd_ups_status|OL"])
+	}
+	upsd.set(nil, "DATA-STALE")
+	got := gather(t, exp)
+	if got["nut_upsd_upsd_up"] != 1 || got["nut_upsd_ups_data_fresh"] != 0 {
+		t.Errorf("stale after fresh: upsd_up=%v ups_data_fresh=%v, want 1 and 0", got["nut_upsd_upsd_up"], got["nut_upsd_ups_data_fresh"])
+	}
+	if _, ok := got["nut_upsd_ups_status|OL"]; ok {
+		t.Error("stale after fresh still serves the fresh run's ups_status")
+	}
+}
+
 func TestUnreachableUpsd(t *testing.T) {
 	ln := newFakeUpsd(t, "ups").ln
 	addr := ln.Addr().String()

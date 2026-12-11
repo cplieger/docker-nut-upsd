@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/cplieger/go/measure/v2"
+	"github.com/cplieger/go/measure/v3"
 )
 
 // metricPrefix prefixes every family name; alerts/promql.yaml reads the prefixed names.
@@ -116,7 +116,9 @@ func registerBuildInfo(reg *measure.Registry) error {
 	return nil
 }
 
-func (e *exporter) collect(ctx context.Context, em *measure.Emitter) {
+func (e *exporter) collect(ctx context.Context, em *measure.Emitter) error {
+	// A failed read still returns nil: ups_data_fresh at 0 reports it, and
+	// returning the error would serve the last run's ups_status flags again.
 	vars, err := e.upsd.listVars(ctx)
 	em.Emit(e.upsdUp, boolValue(err == nil || errors.Is(err, errUPSData)))
 	em.Emit(e.dataFresh, boolValue(err == nil))
@@ -138,6 +140,7 @@ func (e *exporter) collect(ctx context.Context, em *measure.Emitter) {
 		em.Emit(e.poweroffOK, boolValue(ok))
 		em.Emit(e.probeAt, float64(at.Unix()))
 	}
+	return nil
 }
 
 func (e *exporter) emitStatus(em *measure.Emitter, status string) {

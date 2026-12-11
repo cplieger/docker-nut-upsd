@@ -6,8 +6,8 @@ github.com/cplieger/go/httpserver/v3 v3.0.0-dev.17 h1:4U5zBaZ1oJyC2TppxBE+8yFEN1
 github.com/cplieger/go/httpserver/v3 v3.0.0-dev.17/go.mod h1:ONbkzavnWusVVDkr6/GbLc030ihj8K+DWhJwzsyCT2M=
 github.com/cplieger/go/jsonx v1.2.0-dev.3 h1:qSJFRkcIzopIBTIZNPCsTJS1EKC7fojfCRbLLd4bZGs=
 github.com/cplieger/go/jsonx v1.2.0-dev.3/go.mod h1:5+WTZAvX44GBtyJNydDCw28Jh7D8DzBBlVMgIeuYty4=
-github.com/cplieger/go/measure/v2 v2.2.0-dev.4 h1:VGIGJYez7Ns80zz2xQ2cy4/5BsPjS1Zw1zKu70LHx/Q=
-github.com/cplieger/go/measure/v2 v2.2.0-dev.4/go.mod h1:5KNvS6lbl64bZnQ4tImipNXvHUXQWjjHo6nA92SEy20=
+github.com/cplieger/go/measure/v3 v3.0.0-dev.1 h1:ER1vobYnmAI8ymKwSxSeKCEcohhInxDkAnEb08tyqJo=
+github.com/cplieger/go/measure/v3 v3.0.0-dev.1/go.mod h1:eaRTrJbcxUd/CtwKxNTVoJ4c3O30mNc/wJmQsSNGUmA=
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.8 h1:ZYHxOheByokOwbihaUhSOICLHTKCW3u+o3duo+C9MS8=
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.8/go.mod h1:Y4rnB3twusXqcqwk46qSruFShnB6i6Q5mDbE4ZSkMtI=
 github.com/cplieger/go/textsafe v1.2.0-dev.2 h1:FikQwsu/ZiLL0h2xUoFFkE9r+hG3QDxxWGJR6Tl5tzI=
