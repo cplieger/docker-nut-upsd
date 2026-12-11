@@ -8,32 +8,46 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/cplieger/go/apptest/alertrules"
+	"github.com/cplieger/go/measure/v3"
 )
 
 const promqlRules = "alerts/promql.yaml"
 
-// ruleExprs returns each alert of a shipped rule file with its expression,
-// read as text: the module carries no YAML parser.
 func ruleExprs(t *testing.T, path string) map[string]string {
 	t.Helper()
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatalf("reading %s: %v", path, err)
-	}
 	rules := make(map[string]string)
-	for _, block := range strings.Split(string(raw), "- alert: ")[1:] {
-		name, rest, _ := strings.Cut(block, "\n")
-		_, expr, found := strings.Cut(rest, "expr: ")
-		if !found {
-			t.Fatalf("%s: %s has no expr", path, name)
-		}
-		expr, _, _ = strings.Cut(expr, "for:")
-		rules[strings.TrimSpace(name)] = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(expr), "|"))
-	}
-	if len(rules) == 0 {
-		t.Fatalf("%s defines no rule", path)
+	for _, r := range alertrules.Load(t, path) {
+		rules[r.Alert] = r.Expr
 	}
 	return rules
+}
+
+// TestPromQLRules holds alerts/promql.yaml and its promtool cases to the
+// registry run serves. The exporter serves no condition family, so Codes is nil.
+func TestPromQLRules(t *testing.T) {
+	alertrules.CheckPromQL(t, "alerts", alertrules.PromQL{
+		Build: func(tb testing.TB, _ alertrules.ConditionRead) *measure.Registry {
+			upsd := newFakeUpsd(t, "ups")
+			exp := newExporter(upsdClient{addr: upsd.ln.Addr().String(), ups: "ups"}, wrapperState{dir: tb.TempDir(), proc: "/proc"}, true)
+			reg, err := buildRegistry(exp)
+			if err != nil {
+				tb.Fatal(err)
+			}
+			return reg
+		},
+		Released: map[string]string{
+			"NutUpsdDown":                  "",
+			"NutUpsdOnBattery":             "",
+			"NutUpsdLowBattery":            "",
+			"NutUpsdCommsLost":             "",
+			"NutUpsdHardwareFault":         "",
+			"NutUpsdProtectionDegraded":    "",
+			"NutUpsdProtectionUnavailable": "",
+			"NutUpsdPowerOffPathBroken":    "",
+		},
+	})
 }
 
 var (
@@ -100,23 +114,16 @@ func exportedSeries(t *testing.T) map[string]map[string][]string {
 	return families
 }
 
-// TestPromQLRulesReadOnlyExportedSeries fails when a shipped PromQL rule reads
-// a series, a label or a flag the exporter does not serve, so a renamed or
-// dropped series fails the build instead of silencing an alert.
-func TestPromQLRulesReadOnlyExportedSeries(t *testing.T) {
+// TestPromQLRulesMatchServedLabelValues fails when a shipped PromQL rule reads
+// no series or matches a flag the exporter never serves, which CheckPromQL
+// does not check: it holds label names to the page, not their values.
+func TestPromQLRulesMatchServedLabelValues(t *testing.T) {
 	exported := exportedSeries(t)
-	scrapeLabels := []string{"job", "instance"}
 	for alert, expr := range ruleExprs(t, promqlRules) {
-		names := seriesNames(expr)
-		if len(names) == 0 {
+		if len(seriesNames(expr)) == 0 {
 			t.Errorf("%s reads no series: %s", alert, expr)
 		}
-		for _, name := range names {
-			if _, ok := exported[name]; !ok && name != "up" {
-				t.Errorf("%s reads %s, which the exporter does not serve", alert, name)
-			}
-		}
-		for _, problem := range selectorProblems(expr, exported, scrapeLabels) {
+		for _, problem := range selectorProblems(expr, exported, []string{"job", "instance"}) {
 			t.Errorf("%s %s", alert, problem)
 		}
 	}
