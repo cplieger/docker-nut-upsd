@@ -28,12 +28,12 @@ func ruleExprs(t *testing.T, path string) map[string]string {
 // registry run serves. The exporter serves no condition family, so Codes is nil.
 func TestPromQLRules(t *testing.T) {
 	alertrules.CheckPromQL(t, "alerts", alertrules.PromQL{
-		Build: func(tb testing.TB, _ alertrules.ConditionRead) *measure.Registry {
+		Build: func(_ testing.TB, _ alertrules.ConditionRead) *measure.Registry {
 			upsd := newFakeUpsd(t, "ups")
-			exp := newExporter(upsdClient{addr: upsd.ln.Addr().String(), ups: "ups"}, wrapperState{dir: tb.TempDir(), proc: "/proc"}, true)
+			exp := newExporter(upsdClient{addr: upsd.ln.Addr().String(), ups: "ups"}, wrapperState{dir: t.TempDir(), proc: "/proc"}, true)
 			reg, err := buildRegistry(exp)
 			if err != nil {
-				tb.Fatal(err)
+				t.Fatal(err)
 			}
 			return reg
 		},
@@ -115,13 +115,19 @@ func exportedSeries(t *testing.T) map[string]map[string][]string {
 }
 
 // TestPromQLRulesMatchServedLabelValues fails when a shipped PromQL rule reads
-// no series or matches a flag the exporter never serves, which CheckPromQL
-// does not check: it holds label names to the page, not their values.
+// none of the exporter's series, up or build_info, or matches a flag the
+// exporter never serves. CheckPromQL checks neither: it reports per selector,
+// so a rule with none passes, and it holds label names to the page, not their
+// values.
 func TestPromQLRulesMatchServedLabelValues(t *testing.T) {
 	exported := exportedSeries(t)
+	served := func(name string) bool {
+		_, ok := exported[name]
+		return ok || name == "up" || name == metricPrefix+"_build_info"
+	}
 	for alert, expr := range ruleExprs(t, promqlRules) {
-		if len(seriesNames(expr)) == 0 {
-			t.Errorf("%s reads no series: %s", alert, expr)
+		if !slices.ContainsFunc(seriesNames(expr), served) {
+			t.Errorf("%s reads no served series: %s", alert, expr)
 		}
 		for _, problem := range selectorProblems(expr, exported, []string{"job", "instance"}) {
 			t.Errorf("%s %s", alert, problem)
