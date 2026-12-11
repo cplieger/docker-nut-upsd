@@ -85,15 +85,11 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	reg := measure.NewRegistry(metricPrefix)
 	upsd := upsdClient{addr: cfg.upsd, ups: cfg.ups}
 	state := wrapperState{dir: cfg.stateDir, proc: "/proc"}
-	exp := newExporter(upsd, state, cfg.hostPoweroff)
-	if err = exp.register(reg); err != nil {
-		return fmt.Errorf("register metrics: %w", err)
-	}
-	if err = registerBuildInfo(reg); err != nil {
-		return fmt.Errorf("register build info: %w", err)
+	reg, err := buildRegistry(newExporter(upsd, state, cfg.hostPoweroff))
+	if err != nil {
+		return err
 	}
 	ops, err := httpserver.ListenOps(ctx, httpserver.OpsConfig{
 		Setting: "METRICS_ADDRESS:METRICS_PORT",
@@ -114,6 +110,18 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	}
 	logger.Info("metrics exporter listening", "address", ops.Addr().String())
 	return httpserver.RunWithOps(ctx, ops)
+}
+
+// buildRegistry returns the registry run serves on /metrics.
+func buildRegistry(exp *exporter) (*measure.Registry, error) {
+	reg := measure.NewRegistry(metricPrefix)
+	if err := exp.register(reg); err != nil {
+		return nil, fmt.Errorf("register metrics: %w", err)
+	}
+	if err := registerBuildInfo(reg); err != nil {
+		return nil, fmt.Errorf("register build info: %w", err)
+	}
+	return reg, nil
 }
 
 // routeStdLog makes logger the default and logs the log package's lines at
