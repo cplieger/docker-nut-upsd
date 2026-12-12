@@ -115,10 +115,11 @@ func exportedSeries(t *testing.T) map[string]map[string][]string {
 	return families
 }
 
-// TestPromQLRulesMatchServedLabelValues fails when a shipped PromQL rule
-// matches a label the exporter does not set or a flag it never serves.
-// CheckPromQL matches a selector as a whole, so flag=~"RB|ALARMX" passes it
-// while RB is served, and flag!="OBX" passes while any other flag is.
+// TestPromQLRulesMatchServedLabelValues fails when a shipped PromQL rule's
+// != or !~ matcher, or a =~ alternation with a pattern alternative, names a
+// flag the exporter never serves. CheckPromQL matches those as a whole, so
+// flag!="OBX" passes it while another flag is served, and flag=~"R.|ALARMX"
+// passes while RB is.
 func TestPromQLRulesMatchServedLabelValues(t *testing.T) {
 	exported := exportedSeries(t)
 	for alert, expr := range ruleExprs(t, promqlRules) {
@@ -136,6 +137,9 @@ func TestPromQLRulesMatchServedLabelValues(t *testing.T) {
 					continue
 				}
 				for _, f := range g[1:] {
+					if kitChecksAlternatives(f) {
+						continue
+					}
 					for _, problem := range matcherProblems(g[0].Value, f.Label, f.Value, f.IsRegexp, exported, []string{"job", "instance"}) {
 						t.Errorf("%s %s", alert, problem)
 					}
@@ -143,6 +147,18 @@ func TestPromQLRulesMatchServedLabelValues(t *testing.T) {
 			}
 		})
 	}
+}
+
+// kitChecksAlternatives reports whether CheckPromQL already value-checks each
+// alternative of f: an = literal, a =~ single pattern, or a =~ alternation of
+// literals (apptest docs/alert-rules.md, check 2).
+func kitChecksAlternatives(f metricsql.LabelFilter) bool {
+	if f.IsNegative {
+		return false
+	}
+	alternatives := strings.Split(f.Value, "|")
+	return !f.IsRegexp || len(alternatives) == 1 ||
+		!slices.ContainsFunc(alternatives, func(a string) bool { return regexp.QuoteMeta(a) != a })
 }
 
 // selectorProblems runs matcherProblems over each name{...} selector in expr.
