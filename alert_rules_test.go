@@ -115,10 +115,11 @@ func exportedSeries(t *testing.T) map[string]map[string][]string {
 	return families
 }
 
-// TestPromQLRulesMatchServedLabelValues fails when a shipped PromQL rule
-// matches a label the exporter does not set or a flag it never serves.
-// CheckPromQL matches a selector as a whole, so flag=~"RB|ALARMX" passes it
-// while RB is served, and flag!="OBX" passes while any other flag is.
+// TestPromQLRulesMatchServedLabelValues fails when a shipped PromQL rule's
+// != or !~ matcher, or a =~ alternation with a pattern alternative, names a
+// flag the exporter never serves. CheckPromQL matches those as a whole, so
+// flag!="OBX" passes it while another flag is served, and flag=~"R.|ALARMX"
+// passes while RB is.
 func TestPromQLRulesMatchServedLabelValues(t *testing.T) {
 	exported := exportedSeries(t)
 	for alert, expr := range ruleExprs(t, promqlRules) {
@@ -136,6 +137,10 @@ func TestPromQLRulesMatchServedLabelValues(t *testing.T) {
 					continue
 				}
 				for _, f := range g[1:] {
+					// CheckPromQL checks the label name on every filter.
+					if _, ok := exported[g[0].Value][f.Label]; !ok || kitChecksAlternatives(f) {
+						continue
+					}
 					for _, problem := range matcherProblems(g[0].Value, f.Label, f.Value, f.IsRegexp, exported, []string{"job", "instance"}) {
 						t.Errorf("%s %s", alert, problem)
 					}
@@ -143,6 +148,18 @@ func TestPromQLRulesMatchServedLabelValues(t *testing.T) {
 			}
 		})
 	}
+}
+
+// kitChecksAlternatives reports whether CheckPromQL already value-checks each
+// alternative of f: an = literal, a =~ single pattern, or a =~ alternation of
+// literals (apptest docs/alert-rules.md, check 2).
+func kitChecksAlternatives(f metricsql.LabelFilter) bool {
+	if f.IsNegative {
+		return false
+	}
+	alternatives := strings.Split(f.Value, "|")
+	return !f.IsRegexp || len(alternatives) == 1 ||
+		!slices.ContainsFunc(alternatives, func(a string) bool { return regexp.QuoteMeta(a) != a })
 }
 
 // selectorProblems runs matcherProblems over each name{...} selector in expr.
@@ -159,7 +176,8 @@ func selectorProblems(expr string, exported map[string]map[string][]string, scra
 
 // matcherProblems lists why a label matcher on series names a label the
 // exporter does not set there, or a value it never serves. Each alternative of
-// a regex must match a served value on its own, so one dead arm is reported. A
+// a regex must match a served value on its own, so one dead arm is reported;
+// a regex that splitting on | breaks, such as (RB|ALARM), is matched whole. A
 // matcher on a scrape label, or a value that is a dashboard variable, is not
 // checked.
 func matcherProblems(series, label, value string, regex bool, exported map[string]map[string][]string, scrapeLabels []string) []string {
@@ -177,6 +195,12 @@ func matcherProblems(series, label, value string, regex bool, exported map[strin
 	wants := []string{value}
 	if regex {
 		wants = strings.Split(value, "|")
+		if slices.ContainsFunc(wants, func(w string) bool {
+			_, err := regexp.Compile("^(?:" + w + ")$")
+			return err != nil
+		}) {
+			wants = []string{value}
+		}
 	}
 	var problems []string
 	for _, want := range wants {
@@ -187,7 +211,7 @@ func matcherProblems(series, label, value string, regex bool, exported map[strin
 		if regex {
 			re, err := regexp.Compile("^(?:" + want + ")$")
 			if err != nil {
-				problems = append(problems, fmt.Sprintf("matches %s=~%q on %s, an alternative that does not compile alone: %v", label, want, series, err))
+				problems = append(problems, fmt.Sprintf("matches %s=~%q on %s, which does not compile: %v", label, want, series, err))
 				continue
 			}
 			served = slices.ContainsFunc(values, re.MatchString)
