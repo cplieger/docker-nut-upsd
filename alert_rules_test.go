@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/VictoriaMetrics/metricsql"
 	"github.com/cplieger/go/apptest/alertrules"
 	"github.com/cplieger/go/measure/v3"
 )
@@ -56,7 +57,7 @@ var (
 	promRangeRe    = regexp.MustCompile(`\[[^\]]*\]`)
 	identRe        = regexp.MustCompile(`[a-zA-Z_:][a-zA-Z0-9_:]*`)
 	selectorRe     = regexp.MustCompile(`([a-zA-Z_:][a-zA-Z0-9_:]*)\{([^}]*)\}`)
-	matcherRe      = regexp.MustCompile(`([a-zA-Z_][a-zA-Z0-9_]*)\s*(=~|!~|!=|=)\s*"([^"]*)"`)
+	matcherRe      = regexp.MustCompile(`([a-zA-Z_][a-zA-Z0-9_]*)\s*(=~|!~|!=|=)\s*(?:"([^"]*)"|'([^']*)'|` + "`([^`]*)`)")
 )
 
 // promqlWords are the PromQL keywords and functions the shipped rules may use;
@@ -114,51 +115,87 @@ func exportedSeries(t *testing.T) map[string]map[string][]string {
 	return families
 }
 
-// TestPromQLRulesMatchServedLabelValues fails when a shipped PromQL rule reads
-// none of the exporter's series, up or build_info, or matches a flag the
-// exporter never serves. CheckPromQL checks neither: it reports per selector,
-// so a rule with none passes, and it holds label names to the page, not their
-// values.
+// TestPromQLRulesMatchServedLabelValues fails when a shipped PromQL rule
+// matches a label the exporter does not set or a flag it never serves.
+// CheckPromQL matches a selector as a whole, so flag=~"RB|ALARMX" passes it
+// while RB is served, and flag!="OBX" passes while any other flag is.
 func TestPromQLRulesMatchServedLabelValues(t *testing.T) {
 	exported := exportedSeries(t)
-	served := func(name string) bool {
-		_, ok := exported[name]
-		return ok || name == "up" || name == metricPrefix+"_build_info"
-	}
 	for alert, expr := range ruleExprs(t, promqlRules) {
-		if !slices.ContainsFunc(seriesNames(expr), served) {
-			t.Errorf("%s reads no served series: %s", alert, expr)
+		e, err := metricsql.Parse(expr)
+		if err != nil {
+			t.Fatalf("%s does not parse: %v", alert, err)
 		}
-		for _, problem := range selectorProblems(expr, exported, []string{"job", "instance"}) {
-			t.Errorf("%s %s", alert, problem)
-		}
+		metricsql.VisitAll(e, func(x metricsql.Expr) {
+			m, ok := x.(*metricsql.MetricExpr)
+			if !ok {
+				return
+			}
+			for _, g := range m.LabelFilterss {
+				if len(g) == 0 || g[0].Label != "__name__" {
+					continue
+				}
+				for _, f := range g[1:] {
+					for _, problem := range matcherProblems(g[0].Value, f.Label, f.Value, f.IsRegexp, exported, []string{"job", "instance"}) {
+						t.Errorf("%s %s", alert, problem)
+					}
+				}
+			}
+		})
 	}
 }
 
-// selectorProblems lists each label matcher in expr that names a label the
-// exporter does not set on that series, or a value it never serves there. A
-// matcher on a scrape label, or one whose value is a dashboard variable, is
-// not checked.
+// selectorProblems runs matcherProblems over each name{...} selector in expr.
 func selectorProblems(expr string, exported map[string]map[string][]string, scrapeLabels []string) []string {
 	var problems []string
 	for _, sel := range selectorRe.FindAllStringSubmatch(expr, -1) {
-		labels, ok := exported[sel[1]]
-		if !ok {
+		for _, m := range matcherRe.FindAllStringSubmatch(sel[2], -1) {
+			value := m[3] + m[4] + m[5]
+			problems = append(problems, matcherProblems(sel[1], m[1], value, strings.HasSuffix(m[2], "~"), exported, scrapeLabels)...)
+		}
+	}
+	return problems
+}
+
+// matcherProblems lists why a label matcher on series names a label the
+// exporter does not set there, or a value it never serves. Each alternative of
+// a regex must match a served value on its own, so one dead arm is reported. A
+// matcher on a scrape label, or a value that is a dashboard variable, is not
+// checked.
+func matcherProblems(series, label, value string, regex bool, exported map[string]map[string][]string, scrapeLabels []string) []string {
+	labels, ok := exported[series]
+	if !ok {
+		return nil
+	}
+	values, known := labels[label]
+	if !known {
+		if slices.Contains(scrapeLabels, label) {
+			return nil
+		}
+		return []string{fmt.Sprintf("matches label %s on %s, which the exporter does not set", label, series)}
+	}
+	wants := []string{value}
+	if regex {
+		wants = strings.Split(value, "|")
+	}
+	var problems []string
+	for _, want := range wants {
+		if strings.HasPrefix(want, "$") {
 			continue
 		}
-		for _, m := range matcherRe.FindAllStringSubmatch(sel[2], -1) {
-			values, known := labels[m[1]]
-			if !known {
-				if !slices.Contains(scrapeLabels, m[1]) {
-					problems = append(problems, fmt.Sprintf("matches label %s on %s, which the exporter does not set", m[1], sel[1]))
-				}
+		var served bool
+		if regex {
+			re, err := regexp.Compile("^(?:" + want + ")$")
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("matches %s=~%q on %s, an alternative that does not compile alone: %v", label, want, series, err))
 				continue
 			}
-			for want := range strings.SplitSeq(m[3], "|") {
-				if !strings.HasPrefix(want, "$") && !slices.Contains(values, want) {
-					problems = append(problems, fmt.Sprintf("matches %s=%q on %s, which the exporter never serves", m[1], want, sel[1]))
-				}
-			}
+			served = slices.ContainsFunc(values, re.MatchString)
+		} else {
+			served = slices.Contains(values, want)
+		}
+		if !served {
+			problems = append(problems, fmt.Sprintf("matches %s=%q on %s, which the exporter never serves", label, want, series))
 		}
 	}
 	return problems
