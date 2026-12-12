@@ -137,7 +137,8 @@ func TestPromQLRulesMatchServedLabelValues(t *testing.T) {
 					continue
 				}
 				for _, f := range g[1:] {
-					if kitChecksAlternatives(f) {
+					// CheckPromQL checks the label name on every filter.
+					if _, ok := exported[g[0].Value][f.Label]; !ok || kitChecksAlternatives(f) {
 						continue
 					}
 					for _, problem := range matcherProblems(g[0].Value, f.Label, f.Value, f.IsRegexp, exported, []string{"job", "instance"}) {
@@ -175,7 +176,8 @@ func selectorProblems(expr string, exported map[string]map[string][]string, scra
 
 // matcherProblems lists why a label matcher on series names a label the
 // exporter does not set there, or a value it never serves. Each alternative of
-// a regex must match a served value on its own, so one dead arm is reported. A
+// a regex must match a served value on its own, so one dead arm is reported;
+// a regex that splitting on | breaks, such as (RB|ALARM), is matched whole. A
 // matcher on a scrape label, or a value that is a dashboard variable, is not
 // checked.
 func matcherProblems(series, label, value string, regex bool, exported map[string]map[string][]string, scrapeLabels []string) []string {
@@ -193,6 +195,12 @@ func matcherProblems(series, label, value string, regex bool, exported map[strin
 	wants := []string{value}
 	if regex {
 		wants = strings.Split(value, "|")
+		if slices.ContainsFunc(wants, func(w string) bool {
+			_, err := regexp.Compile("^(?:" + w + ")$")
+			return err != nil
+		}) {
+			wants = []string{value}
+		}
 	}
 	var problems []string
 	for _, want := range wants {
@@ -203,7 +211,7 @@ func matcherProblems(series, label, value string, regex bool, exported map[strin
 		if regex {
 			re, err := regexp.Compile("^(?:" + want + ")$")
 			if err != nil {
-				problems = append(problems, fmt.Sprintf("matches %s=~%q on %s, an alternative that does not compile alone: %v", label, want, series, err))
+				problems = append(problems, fmt.Sprintf("matches %s=~%q on %s, which does not compile: %v", label, want, series, err))
 				continue
 			}
 			served = slices.ContainsFunc(values, re.MatchString)
