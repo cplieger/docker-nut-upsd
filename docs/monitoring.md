@@ -16,7 +16,7 @@ With no monitoring stack, consider Home Assistant's [NUT integration](https://ww
 
 ## Metrics
 
-The image runs a small exporter that serves `GET /metrics` on `METRICS_PORT`, `9199` by default, and `METRICS_PORT=0` starts no exporter. It listens on `METRICS_ADDRESS`, which defaults to the value of `API_ADDRESS`. The compose example does not publish the port, so add `- "9199:9199"` under `ports:` for a scraper on another machine. List the name your scraper uses, such as the compose service name `nut-upsd` for the target `nut-upsd:9199`, in `ALLOWED_HOSTS`. A request with any other `Host` gets `403` with the code `host_not_allowed`, as [The metrics port](configuration.md#the-metrics-port) explains. The page has no login and shows the same UPS state port 3493 gives anyone, so publish it only to your monitoring network.
+The image runs a small exporter that serves `GET /metrics` on `METRICS_PORT`, `9199` by default, and `METRICS_PORT=0` starts no exporter. It listens on `METRICS_ADDRESS`, which defaults to the value of `API_ADDRESS`. The compose example does not publish the port, so add `- "9199:9199"` under `ports:` for a scraper on another machine. List your scraper's name in [`ALLOWED_HOSTS`](configuration.md#the-metrics-port). The page has no login and shows the same UPS state port 3493 gives anyone, so publish it only to your monitoring network.
 
 The exporter asks `upsd` for the UPS's variables at each scrape, with a 3-second bound. It also reads the state the image's own processes record, which covers the comms watchdog's driver restarts, the `upsmon` parent and the D-Bus poweroff check.
 
@@ -57,7 +57,7 @@ docker-nut-upsd logs every event to its container log. Every line the image writ
 
 While host shutdown is on and the poweroff path is broken, the D-Bus check logs one `D-Bus poweroff path unreachable` error per check. Each line carries `broken_for`, the seconds since the first failed check of that outage, and the `D-Bus poweroff path recovered` line carries the total.
 
-The exporter logs `ALLOWED_HOSTS entries dropped` at WARN once at start when it drops an entry. The line carries `setting`, `positions`, counted from 1, of the entries no `Host` can match, and `want`, the form an entry takes. It logs `httpserver: host not allowed` at WARN with `host`, `reason` and `remote` for each request whose `Host` `ALLOWED_HOSTS` does not list.
+A dropped `ALLOWED_HOSTS` entry and a refused `Host` each log a WARN line, as [The metrics port](configuration.md#the-metrics-port) shows.
 
 ## Alerting
 
@@ -127,4 +127,6 @@ The dashboard is versioned with the image, and the `grafana-dashboard.json` of r
 
 Every NUT client also logs its own `COMMBAD` and `NOCOMM` events when it loses this server. A `upsmon` that hangs while its parent stays alive is not detected.
 
-**Probing from outside.** Check `GET http://<host>:9199/healthz`, with `<host>` listed in `ALLOWED_HOSTS`, and pass on status 200 only. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 135 seconds after a first start. Publish the port to the prober's network first. With `METRICS_PORT=0`, probe TCP port 3493 instead, which proves only that `upsd` accepts connections. A Kubernetes readiness probe uses `httpGet` on `/readyz` at port 9199 with `timeoutSeconds: 5`, since the check waits up to 3 seconds for `upsd`, and its `httpHeaders` `Host` set to a name listed in `ALLOWED_HOSTS`, such as `nut-upsd`. Without that header the kubelet sends the pod IP as `Host` and gets `403` with `host_not_allowed`. A Kubernetes liveness probe that must ignore the UPS link uses a `tcpSocket` probe on port 3493.
+**Probing from outside.** Check `GET http://<host>:9199/healthz`, with `<host>` listed in `ALLOWED_HOSTS`, and pass on status 200 only. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 135 seconds after a first start. Publish the port to the prober's network first. With `METRICS_PORT=0`, probe TCP port 3493 instead, which proves only that `upsd` accepts connections.
+
+A Kubernetes readiness probe uses `httpGet` on `/readyz` at port 9199 with `timeoutSeconds: 5`, since the check waits up to 3 seconds for `upsd`. Set its `httpHeaders` `Host` to a name `ALLOWED_HOSTS` lists, or the kubelet's pod IP gets `403`. A Kubernetes liveness probe that must ignore the UPS link uses a `tcpSocket` probe on port 3493.

@@ -95,11 +95,10 @@ Settings are environment variables in `compose.yaml`. The container reads them a
 | `LOWBATT_PERCENT` | Battery percentage at which the UPS counts as low. `0` turns this threshold off | Hardware default |
 | `LOWBATT_RUNTIME` | Seconds of runtime left at which the UPS counts as low. `0` turns this threshold off | Hardware default |
 | `SHUTDOWN_ON_BATTERY_CRITICAL` | Power off the machine running this container when the battery is critical | `false` |
-| `COMMS_WATCHDOG` | Restart the UPS driver when the UPS stops answering, such as after it drops off USB | `true` |
 | `METRICS_PORT` | Port the built-in exporter serves Prometheus metrics, `/healthz` and `/readyz` on. `0` starts no exporter. Must differ from `API_PORT`. Published only if you map it | `9199` |
-| `ALLOWED_HOSTS` | Comma-separated `Host` names or IPs the metrics port serves, such as the compose service name `nut-upsd` your scraper uses. Unset, only the container's own requests pass | Unset |
+| `ALLOWED_HOSTS` | Comma-separated `Host` names or IPs the metrics port serves, such as `nut-upsd`, the name your scraper uses. Unset, only in-container requests pass | Unset |
 
-[Configuration](docs/configuration.md) lists every setting, including `UPS_DESC` and the exporter's `METRICS_ADDRESS`, and covers serial and network UPSes, low-battery thresholds, host shutdown and your own NUT config files.
+[Configuration](docs/configuration.md) lists every setting, including `UPS_DESC`, `COMMS_WATCHDOG` and the exporter's `METRICS_ADDRESS`, and covers serial and network UPSes, low-battery thresholds, host shutdown and your own NUT config files.
 
 | Mount | Description |
 | --- | --- |
