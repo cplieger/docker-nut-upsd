@@ -3,7 +3,6 @@ module github.com/cplieger/docker-nut-upsd
 go 1.27.5
 
 require (
-	github.com/VictoriaMetrics/metricsql v0.87.6
 	github.com/cplieger/go/apptest v1.0.0-dev.11
 	github.com/cplieger/go/health/v2 v2.1.0-dev.6
 	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.26
@@ -12,6 +11,7 @@ require (
 
 require (
 	github.com/VictoriaMetrics/metrics v1.45.0 // indirect
+	github.com/VictoriaMetrics/metricsql v0.87.6 // indirect
 	github.com/cplieger/go/errcode v1.0.0-dev.6 // indirect
 	github.com/cplieger/go/jsonx v1.2.0-dev.7 // indirect
 	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.10 // indirect
