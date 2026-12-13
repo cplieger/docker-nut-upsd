@@ -97,6 +97,7 @@ Settings are environment variables in `compose.yaml`. The container reads them a
 | `SHUTDOWN_ON_BATTERY_CRITICAL` | Power off the machine running this container when the battery is critical | `false` |
 | `COMMS_WATCHDOG` | Restart the UPS driver when the UPS stops answering, such as after it drops off USB | `true` |
 | `METRICS_PORT` | Port the built-in exporter serves Prometheus metrics, `/healthz` and `/readyz` on. `0` starts no exporter. Must differ from `API_PORT`. Published only if you map it | `9199` |
+| `ALLOWED_HOSTS` | Comma-separated `Host` names or IPs the metrics port serves, such as the compose service name `nut-upsd` your scraper uses. Unset, only the container's own requests pass | Unset |
 
 [Configuration](docs/configuration.md) lists every setting, including `UPS_DESC` and the exporter's `METRICS_ADDRESS`, and covers serial and network UPSes, low-battery thresholds, host shutdown and your own NUT config files.
 
@@ -126,6 +127,7 @@ An unhealthy container means the UPS is unplugged, the driver failed, or the ser
 
 - The log shows `/dev/bus/usb not found`. Put back the two USB lines from the example.
 - The container stops with `env var contains` and a character name. Remove that character from the variable the line names.
+- A scrape or a probe gets `403` with `host_not_allowed`, and the log shows `httpserver: host not allowed` with the `host` it sent. Add that name or address to `ALLOWED_HOSTS`.
 - With host shutdown off, the container restarts again and again after the battery ran low. That is expected until mains power returns, because `upsmon` exits after each forced shutdown and the container exits with it.
 
 [How docker-nut-upsd works](docs/how-it-works.md) explains the watchdog timing and every planned exit.

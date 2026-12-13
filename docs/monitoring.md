@@ -6,7 +6,7 @@ docker-nut-upsd serves a Prometheus metrics page for the UPS and its shutdown pa
 
 | You run | You get | You set up |
 | --- | --- | --- |
-| Prometheus, Mimir or VictoriaMetrics, with Alertmanager | the UPS state alerts and `NutUpsdDown` from the metrics, and the [dashboard](#dashboard) of charge, runtime and load | publish port 9199, scrape it as job `nut-upsd`, load [`alerts/promql.yaml`](../alerts/promql.yaml) |
+| Prometheus, Mimir or VictoriaMetrics, with Alertmanager | the UPS state alerts and `NutUpsdDown` from the metrics, and the [dashboard](#dashboard) of charge, runtime and load | publish port 9199, list the scraper's name in `ALLOWED_HOSTS`, scrape it as job `nut-upsd`, load [`alerts/promql.yaml`](../alerts/promql.yaml) |
 | Prometheus and Loki, with Alertmanager | the alerts above, plus the event alerts no metric can carry: a forced shutdown, a failed poweroff, an error line | the row above, plus the `nut-upsd-events` group of [`alerts/logql.yaml`](../alerts/logql.yaml) |
 | Loki and Alertmanager, no metric store | every alert except `NutUpsdDown`, from the log | both groups of `alerts/logql.yaml` |
 | Grafana-managed alerting only | the same rules, imported into Grafana | a Prometheus or Loki data source, then the rules above |
@@ -16,7 +16,7 @@ With no monitoring stack, consider Home Assistant's [NUT integration](https://ww
 
 ## Metrics
 
-The image runs a small exporter that serves `GET /metrics` on `METRICS_PORT`, `9199` by default, and `METRICS_PORT=0` starts no exporter. It listens on `METRICS_ADDRESS`, which defaults to the value of `API_ADDRESS`. The compose example does not publish the port, so add `- "9199:9199"` under `ports:` for a scraper on another machine. The page has no login and shows the same UPS state port 3493 gives anyone, so publish it only to your monitoring network.
+The image runs a small exporter that serves `GET /metrics` on `METRICS_PORT`, `9199` by default, and `METRICS_PORT=0` starts no exporter. It listens on `METRICS_ADDRESS`, which defaults to the value of `API_ADDRESS`. The compose example does not publish the port, so add `- "9199:9199"` under `ports:` for a scraper on another machine. List the name your scraper uses, such as the compose service name `nut-upsd` for the target `nut-upsd:9199`, in `ALLOWED_HOSTS`. A request with any other `Host` gets `403` with the code `host_not_allowed`, as [The metrics port](configuration.md#the-metrics-port) explains. The page has no login and shows the same UPS state port 3493 gives anyone, so publish it only to your monitoring network.
 
 The exporter asks `upsd` for the UPS's variables at each scrape, with a 3-second bound. It also reads the state the image's own processes record, which covers the comms watchdog's driver restarts, the `upsmon` parent and the D-Bus poweroff check.
 
@@ -56,6 +56,8 @@ docker-nut-upsd logs every event to its container log. Every line the image writ
 `upsmon` also writes its own lines without a `level=` field, such as `Host sync timer expired, forcing shutdown`. Continuous UPS state, such as "still on battery", is on the metrics page and on the NUT protocol on port 3493, and `alerts/promql.yaml` alerts on it while it holds.
 
 While host shutdown is on and the poweroff path is broken, the D-Bus check logs one `D-Bus poweroff path unreachable` error per check. Each line carries `broken_for`, the seconds since the first failed check of that outage, and the `D-Bus poweroff path recovered` line carries the total.
+
+The exporter logs `ALLOWED_HOSTS entries dropped` at WARN once at start when it drops an entry. The line carries `setting`, `positions`, counted from 1, of the entries no `Host` can match, and `want`, the form an entry takes. It logs `httpserver: host not allowed` at WARN with `host`, `reason` and `remote` for each request whose `Host` `ALLOWED_HOSTS` does not list.
 
 ## Alerting
 
@@ -125,4 +127,4 @@ The dashboard is versioned with the image, and the `grafana-dashboard.json` of r
 
 Every NUT client also logs its own `COMMBAD` and `NOCOMM` events when it loses this server. A `upsmon` that hangs while its parent stays alive is not detected.
 
-**Probing from outside.** Check `GET http://<host>:9199/healthz` and pass on status 200 only. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 135 seconds after a first start. Publish the port to the prober's network first. With `METRICS_PORT=0`, probe TCP port 3493 instead, which proves only that `upsd` accepts connections. A Kubernetes readiness probe uses `httpGet` on `/readyz` at port 9199 with `timeoutSeconds: 5`, since the check waits up to 3 seconds for `upsd`. A Kubernetes liveness probe that must ignore the UPS link uses a `tcpSocket` probe on port 3493.
+**Probing from outside.** Check `GET http://<host>:9199/healthz`, with `<host>` listed in `ALLOWED_HOSTS`, and pass on status 200 only. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 135 seconds after a first start. Publish the port to the prober's network first. With `METRICS_PORT=0`, probe TCP port 3493 instead, which proves only that `upsd` accepts connections. A Kubernetes readiness probe uses `httpGet` on `/readyz` at port 9199 with `timeoutSeconds: 5`, since the check waits up to 3 seconds for `upsd`, and its `httpHeaders` `Host` set to a name listed in `ALLOWED_HOSTS`, such as `nut-upsd`. Without that header the kubelet sends the pod IP as `Host` and gets `403` with `host_not_allowed`. A Kubernetes liveness probe that must ignore the UPS link uses a `tcpSocket` probe on port 3493.

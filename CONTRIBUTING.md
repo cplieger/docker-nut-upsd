@@ -4,7 +4,7 @@ The [shared rules](https://github.com/cplieger/.github/blob/main/CONTRIBUTING.md
 
 ## Rules
 
-- A new setting needs a `_check` row in `check_required_vars` or `check_optional_vars` and an assignment in `canonicalize_validated_values`, both in `validate.sh`. Without the assignment, a value from an env file that ends in a newline stops the container at startup.
+- A new setting the shell checks needs a `_check` row in `check_required_vars` or `check_optional_vars` and an assignment in `canonicalize_validated_values`, both in `validate.sh`. Without the assignment, a value from an env file that ends in a newline stops the container at startup. A setting the exporter parses itself, such as `ALLOWED_HOSTS`, is read with `os.Getenv` in Go, drops a bad entry instead of stopping the boot, and takes no row.
 - A numeric setting also needs `strip_leading_zeros` before `$(( ))` reads it, as `entrypoint.sh` does for the watchdog settings. The numeric check accepts a leading zero, which `$(( ))` reads as octal, so `08` stops the script and `012` means 10.
 - Every row takes the `control` check. Add `quotes`, `backslash` and `hash` when `generate-config.sh` writes the value inside double quotes, `brackets` when it names a section, and `nospace` when it is unquoted. A missing check lets a setting inject lines or tokens into a NUT config file.
 - Check a NUT daemon's PID with `pid_matches_binary` in `lifecycle.sh`, never through `/proc/<pid>/exe` alone. The daemons drop to the `nut` user without a new exec, so `exe` is unreadable in a running container. An `exe` check passes the build-stage tests and fails every real start.
