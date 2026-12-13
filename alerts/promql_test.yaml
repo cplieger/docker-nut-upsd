@@ -21,7 +21,7 @@ tests:
         instance: nut-upsd:9199
       exp_annotations:
         summary: nut-upsd is not being scraped
-        description: 'No successful scrape for 5m: the container is stopped, crash-looping or refusing to start, METRICS_PORT is 0, or the scrape cannot reach the exporter. Check the container''s state and its log.
+        description: 'No successful scrape for 5m: the container is stopped, crash-looping or refusing to start, METRICS_PORT is 0, the scrape cannot reach the exporter, or the exporter refuses the scrape''s Host with 403 host_not_allowed because ALLOWED_HOSTS does not list it. Check the container''s state and its log.
 
           '
 - name: a target that is gone pages through the absent arm
@@ -38,7 +38,7 @@ tests:
         job: nut-upsd
       exp_annotations:
         summary: nut-upsd is not being scraped
-        description: 'No successful scrape for 5m: the container is stopped, crash-looping or refusing to start, METRICS_PORT is 0, or the scrape cannot reach the exporter. Check the container''s state and its log.
+        description: 'No successful scrape for 5m: the container is stopped, crash-looping or refusing to start, METRICS_PORT is 0, the scrape cannot reach the exporter, or the exporter refuses the scrape''s Host with 403 host_not_allowed because ALLOWED_HOSTS does not list it. Check the container''s state and its log.
 
           '
 - name: NutUpsdOnBattery holds for the whole outage and resolves when mains returns

@@ -1,9 +1,9 @@
 // Command nut-exporter serves the UPS state upsd reports, and the state the
 // image's own shell processes record, as Prometheus metrics on GET /metrics,
 // the image's health verdict on GET /healthz and whether upsd serves on GET
-// /readyz, to requests from inside the container and to the Host names
-// ALLOWED_HOSTS lists. entrypoint.sh starts it, validates the settings its
-// command line carries and supervises it.
+// /readyz, to requests the container makes to localhost or its own address
+// and to the Host names ALLOWED_HOSTS lists. entrypoint.sh starts it,
+// validates the settings its command line carries and supervises it.
 package main
 
 import (

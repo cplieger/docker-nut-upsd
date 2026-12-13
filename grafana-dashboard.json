@@ -1461,7 +1461,7 @@
         "spec": {
           "id": 40,
           "title": "Scrape",
-          "description": "Whether the last scrape of this exporter succeeded, the up series your scraper writes for the selected UPS's instance. Down means the container is stopped, METRICS_PORT is 0 or the scraper cannot reach port 9199. No value means no scrape in the last few minutes.",
+          "description": "Whether the last scrape of this exporter succeeded, the up series your scraper writes for the selected UPS's instance. Down means the container is stopped, METRICS_PORT is 0, the scraper cannot reach port 9199, or ALLOWED_HOSTS does not list the Host it sends. No value means no scrape in the last few minutes.",
           "links": [],
           "data": {
             "kind": "QueryGroup",

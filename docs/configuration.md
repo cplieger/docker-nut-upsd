@@ -117,7 +117,7 @@ services:
       - "9199:9199"
 ```
 
-List `nut-upsd` for the target `nut-upsd:9199`, and the address an outside prober uses. A request whose `Host` is not listed gets `403` with the code `host_not_allowed`, and the log shows `httpserver: host not allowed` at WARN with that `host`. A request from inside the container always passes, so unset, only those are served. A request through a published port comes from outside the container, even one to `127.0.0.1` on the Docker host, so its `Host` needs an entry too.
+List `nut-upsd` for the target `nut-upsd:9199`, and the address an outside prober uses. A request whose `Host` is not listed gets `403` with the code `host_not_allowed`, and the log shows `httpserver: host not allowed` at WARN with that `host`. A request made inside the container to `localhost`, `127.0.0.1` or its own address always passes, so unset, only those are served. A request through a published port comes from outside the container, even one to `127.0.0.1` on the Docker host, so its `Host` needs an entry too.
 
 Each entry is a host name or IP address, with an optional port. Any other entry is dropped, such as `http://nut-upsd`, `10.0.0.0/8` or `*.lan`. The start log shows `ALLOWED_HOSTS entries dropped` with the entry's position, counted from 1, never its text. The other entries still apply.
 

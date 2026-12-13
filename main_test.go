@@ -277,8 +277,8 @@ func TestMetricsIsServedOnlyAtItsExactPath(t *testing.T) {
 
 // TestAllowedHosts pins ALLOWED_HOSTS to the ops listener: a malformed entry
 // is dropped with one warning naming the setting and its one-based position,
-// never its text, the other entries still apply, and a request from the
-// container itself passes whatever the list holds.
+// never its text, the other entries still apply, and a request to the
+// listener's own loopback address passes whatever the list holds.
 func TestAllowedHosts(t *testing.T) {
 	tests := []struct {
 		name, raw       string
@@ -303,7 +303,7 @@ func TestAllowedHosts(t *testing.T) {
 			wantDropWarning(t, logs.String(), tt.wantPositions)
 
 			if status, _ := getWithHost(t, addr, ""); status != http.StatusOK {
-				t.Errorf("a request from the container itself = %d, want 200", status)
+				t.Errorf("a request to the listener's loopback address = %d, want 200", status)
 			}
 			for _, host := range tt.served {
 				if status, _ := getWithHost(t, addr, host); status != http.StatusOK {
