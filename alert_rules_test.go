@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/VictoriaMetrics/metricsql"
 	"github.com/cplieger/go/apptest/alertrules"
 	"github.com/cplieger/go/measure/v3"
 )
@@ -113,79 +112,6 @@ func exportedSeries(t *testing.T) map[string]map[string][]string {
 		}
 	}
 	return families
-}
-
-// ruleFilter is one label filter of a shipped PromQL rule, on the series its
-// selector names.
-type ruleFilter struct {
-	alert, series string
-	metricsql.LabelFilter
-}
-
-func ruleFilters(t *testing.T) []ruleFilter {
-	t.Helper()
-	var filters []ruleFilter
-	for alert, expr := range ruleExprs(t, promqlRules) {
-		e, err := metricsql.Parse(expr)
-		if err != nil {
-			t.Fatalf("%s does not parse: %v", alert, err)
-		}
-		metricsql.VisitAll(e, func(x metricsql.Expr) {
-			m, ok := x.(*metricsql.MetricExpr)
-			if !ok {
-				return
-			}
-			for _, g := range m.LabelFilterss {
-				// CheckPromQL refuses a selector that names no metric.
-				if len(g) == 0 || g[0].Label != "__name__" {
-					continue
-				}
-				for _, f := range g[1:] {
-					filters = append(filters, ruleFilter{alert, g[0].Value, f})
-				}
-			}
-		})
-	}
-	return filters
-}
-
-// TestPromQLRulesUseLiteralAlternations fails when a shipped PromQL rule's =~
-// value is not a plain list of literal values such as RB|ALARM. CheckPromQL
-// checks each value of that shape, but matches some others whole, such as
-// ((RB|ALARMX)) or (?i)RB|ALARMX, so a dead alternative in them passes it.
-func TestPromQLRulesUseLiteralAlternations(t *testing.T) {
-	for _, f := range ruleFilters(t) {
-		if !f.IsRegexp || f.IsNegative {
-			continue
-		}
-		if slices.ContainsFunc(strings.Split(f.Value, "|"), func(a string) bool { return a == "" || regexp.QuoteMeta(a) != a }) {
-			t.Errorf("%s matches %s=~%q on %s: write it as a plain list of values, such as RB|ALARM, so that CheckPromQL checks each one", f.alert, f.Label, f.Value, f.series)
-		}
-	}
-}
-
-// TestPromQLRulesMatchServedLabelValues fails when a shipped PromQL rule's
-// != or !~ matcher names a flag the exporter never serves. CheckPromQL passes
-// a negative matcher while another flag is served, so flag!="OBX" passes it.
-func TestPromQLRulesMatchServedLabelValues(t *testing.T) {
-	exported := exportedSeries(t)
-	for _, f := range ruleFilters(t) {
-		// CheckPromQL checks the label name on every filter.
-		if _, ok := exported[f.series][f.Label]; !ok || !f.IsNegative {
-			continue
-		}
-		// An empty value names no flag: flag!="" keeps every series that has one.
-		value := f.Value
-		if f.IsRegexp {
-			value = strings.Join(slices.DeleteFunc(strings.Split(value, "|"), func(a string) bool { return a == "" }), "|")
-		}
-		if value == "" {
-			continue
-		}
-		for _, problem := range matcherProblems(f.series, f.Label, value, f.IsRegexp, exported, nil) {
-			t.Errorf("%s %s", f.alert, problem)
-		}
-	}
 }
 
 // selectorProblems runs matcherProblems over each name{...} selector in expr.

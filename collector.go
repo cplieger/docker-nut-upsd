@@ -76,7 +76,7 @@ func newExporter(upsd upsdClient, state wrapperState, hostPoweroff bool) *export
 		hostPoweroff: hostPoweroff,
 		upsdUp:       measure.NewGaugeDesc("upsd_up", "1 when upsd answered the NUT protocol on the last scrape.", measure.UnitNone, nil),
 		dataFresh:    measure.NewGaugeDesc("ups_data_fresh", "1 when upsd served fresh data for the UPS, 0 when the data is stale, the driver is gone or upsd did not answer.", measure.UnitNone, nil),
-		status:       measure.NewGaugeDesc("ups_status", "1 when ups.status carries the flag, 0 when it does not. Served only while the data is fresh.", measure.UnitNone, []string{"flag"}),
+		status:       measure.NewGaugeDesc("ups_status", "1 when ups.status carries the flag, 0 when it does not. Served only while the data is fresh.", measure.UnitNone, []string{"flag"}, measure.WithValues("flag", statusFlags...)),
 		driverRestarts: measure.NewCounterDesc("driver_restarts_total",
 			"UPS driver restarts the comms watchdog issued since the container started.", measure.UnitCount, nil),
 		parentAlive: measure.NewGaugeDesc("upsmon_parent_alive",
