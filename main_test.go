@@ -274,3 +274,95 @@ func TestMetricsIsServedOnlyAtItsExactPath(t *testing.T) {
 		}
 	}
 }
+
+// TestAllowedHosts pins ALLOWED_HOSTS to the ops listener: a malformed entry
+// is dropped with one warning naming the setting and its one-based position,
+// never its text, the other entries still apply, and a request from the
+// container itself passes whatever the list holds.
+func TestAllowedHosts(t *testing.T) {
+	tests := []struct {
+		name, raw       string
+		wantPositions   string
+		served, refused []string
+	}{
+		{"unset", "", "", nil, []string{"nut-upsd", "192.0.2.10"}},
+		{
+			"a malformed entry is dropped", "nut-upsd, https://" + canary + "/ ,192.0.2.10," + canary + "/8", "[2 4]",
+			[]string{"nut-upsd", "nut-upsd:9199", "192.0.2.10:9199"},
+			[]string{"attacker.example"},
+		},
+		{"an all-malformed list", "http://nut-upsd,10.0.0.0/8", "[1 2]", nil, []string{"nut-upsd", "10.0.0.1"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("ALLOWED_HOSTS", tt.raw)
+			upsd := newFakeUpsd(t, "ups")
+			upsd.set([][2]string{{"ups.status", "OL"}}, "")
+			var logs syncBuffer
+			addr := startExporterUntil(t, t.Context(), upsd.ln.Addr().String(), t.TempDir(), &logs)
+			wantDropWarning(t, logs.String(), tt.wantPositions)
+
+			if status, _ := getWithHost(t, addr, ""); status != http.StatusOK {
+				t.Errorf("a request from the container itself = %d, want 200", status)
+			}
+			for _, host := range tt.served {
+				if status, _ := getWithHost(t, addr, host); status != http.StatusOK {
+					t.Errorf("Host %q = %d, want 200", host, status)
+				}
+			}
+			for _, host := range tt.refused {
+				status, body := getWithHost(t, addr, host)
+				if status != http.StatusForbidden || !strings.Contains(body, "host_not_allowed") || !strings.Contains(body, "ALLOWED_HOSTS") {
+					t.Errorf("Host %q = %d %q, want 403 host_not_allowed naming ALLOWED_HOSTS", host, status, body)
+				}
+			}
+		})
+	}
+}
+
+// wantDropWarning checks the start log for the one warning about dropped
+// ALLOWED_HOSTS entries: absent when positions is empty, else at WARN with
+// exactly the rendered positions, and never the canary from the entries' text.
+func wantDropWarning(t *testing.T, logs, positions string) {
+	t.Helper()
+	const msg = `msg="ALLOWED_HOSTS entries dropped"`
+	if strings.Contains(logs, canary) {
+		t.Errorf("start log %q carries a dropped entry's text", logs)
+	}
+	if positions == "" {
+		if strings.Contains(logs, msg) {
+			t.Errorf("start log %q has a drop warning, want none", logs)
+		}
+		return
+	}
+	if n := strings.Count(logs, msg); n != 1 {
+		t.Fatalf("drop warnings = %d, want 1; log: %q", n, logs)
+	}
+	want := `level=warn ` + msg + ` setting=ALLOWED_HOSTS positions="` + positions + `" `
+	if !strings.Contains(logs, want) {
+		t.Errorf("start log %q has no line holding %q", logs, want)
+	}
+}
+
+// getWithHost asks GET /metrics on addr with host as the Host header, or the
+// address itself when host is empty, and returns the status and body.
+func getWithHost(t *testing.T, addr, host string) (status int, body string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+addr+"/metrics", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if host != "" {
+		req.Host = host
+	}
+	resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatalf("GET /metrics with Host %q: %v", host, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+	if err != nil {
+		t.Fatalf("read /metrics body: %v", err)
+	}
+	return resp.StatusCode, string(raw)
+}

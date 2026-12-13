@@ -16,12 +16,12 @@ import (
 // startExporter runs the exporter against upsdAddr and returns its listen address once the ready file exists.
 func startExporter(t *testing.T, upsdAddr string) string {
 	t.Helper()
-	return startExporterUntil(t, context.Background(), upsdAddr, t.TempDir())
+	return startExporterUntil(t, context.Background(), upsdAddr, t.TempDir(), io.Discard)
 }
 
-// startExporterUntil is startExporter with the state directory and a context
-// whose end stops the exporter as SIGTERM does.
-func startExporterUntil(t *testing.T, parent context.Context, upsdAddr, dir string) string {
+// startExporterUntil is startExporter with the state directory, a context
+// whose end stops the exporter as SIGTERM does, and the writer it logs to.
+func startExporterUntil(t *testing.T, parent context.Context, upsdAddr, dir string, w io.Writer) string {
 	t.Helper()
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -33,7 +33,7 @@ func startExporterUntil(t *testing.T, parent context.Context, upsdAddr, dir stri
 	ctx, cancel := context.WithCancel(parent)
 	returned := make(chan error, 1)
 	go func() {
-		returned <- run(ctx, []string{"-listen", addr, "-upsd", upsdAddr, "-ups", "ups", "-state-dir", dir}, newLogger(io.Discard))
+		returned <- run(ctx, []string{"-listen", addr, "-upsd", upsdAddr, "-ups", "ups", "-state-dir", dir}, newLogger(w))
 	}()
 	t.Cleanup(func() {
 		cancel()

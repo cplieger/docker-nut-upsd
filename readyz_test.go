@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"sync"
@@ -112,7 +113,7 @@ func TestReadyzIsNotReadyOnceTeardownStarts(t *testing.T) {
 	upsd := newFakeUpsd(t, "ups")
 	upsd.set([][2]string{{"ups.status", "OL"}}, "")
 	dir := t.TempDir()
-	addr := startExporterUntil(t, context.Background(), upsd.ln.Addr().String(), dir)
+	addr := startExporterUntil(t, context.Background(), upsd.ln.Addr().String(), dir, io.Discard)
 
 	if code := readyzStatus(t, http.MethodGet, addr); code != http.StatusOK {
 		t.Fatalf("GET /readyz = %d, want 200 before teardown", code)
@@ -139,7 +140,7 @@ func TestReadyzInFlightAcrossShutdownIsNotReady(t *testing.T) {
 			dir := t.TempDir()
 			ctx, stop := context.WithCancel(t.Context())
 			defer stop()
-			addr := startExporterUntil(t, ctx, upsd.ln.Addr().String(), dir)
+			addr := startExporterUntil(t, ctx, upsd.ln.Addr().String(), dir, io.Discard)
 
 			held, release := upsd.holdNextReply()
 			defer release()
