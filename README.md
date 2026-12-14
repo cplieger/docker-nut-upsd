@@ -164,7 +164,7 @@ This project was built with AI assistance. The human maintainer defines architec
 
 Apache-2.0. See [LICENSE](LICENSE).
 
-The image carries the license text of every bundled component under `/usr/share/licenses/`. The Alpine packages in the image ship no license file upstream, so their license texts are kept under `licenses/` in this repository and copied in.
+The image carries the license text of every bundled component under `/usr/share/licenses/`. The build collects the Alpine packages' license texts: each package's license files from its source archives on Alpine's distfiles mirror, plus the SPDX text of each license it declares. [`licenses/APK-MANIFEST`](licenses/APK-MANIFEST) names every Alpine package in the image, and the build fails when a package is installed but not listed, listed but not installed, or has no license text.
 
 The image packages [Network UPS Tools](https://github.com/networkupstools/nut) (GPL-2.0-or-later), compiled from the release tarball the Dockerfile fetches at the version its `NUT_VERSION` argument pins (`https://github.com/networkupstools/nut/releases/download/<version>/nut-<version>.tar.gz`), and links [libmodbus](https://github.com/stephane/libmodbus) and [Net-SNMP](https://github.com/net-snmp/net-snmp), each compiled the same way from the tarball its own version argument pins. Each component's own license text is in that tree.
 
