@@ -314,7 +314,6 @@ COPY --from=builder /out/usr/share/cmdvartab /usr/share/cmdvartab
 COPY --from=builder /out/usr/share/licenses /usr/share/licenses
 COPY --from=exporter-builder /out/usr/share/licenses /usr/share/licenses
 COPY --chmod=755 --from=exporter-builder /nut-exporter /usr/local/bin/nut-exporter
-COPY licenses/ /usr/share/licenses/
 # Placed where Syft's *.cdx.json cataloger inventories it.
 COPY --from=builder /out/nut-upsd.cdx.json /usr/share/sbom/nut-upsd.cdx.json
 
@@ -331,6 +330,17 @@ COPY --chmod=755 entrypoint.sh validate.sh generate-config.sh lifecycle.sh \
      /usr/local/bin/
 EXPOSE 3493 9199
 
+# Reads a copy of runtime's package database, so the tools installed here are
+# never counted as image packages.
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS apk-licenses
+RUN apk add --no-cache bzip2 curl lzip spdx-licenses-text tar xz zstd
+COPY --from=runtime /lib/apk/db/installed /image/lib/apk/db/installed
+COPY --from=runtime /etc/alpine-release /image/etc/alpine-release
+COPY --from=runtime /etc/apk/arch /image/etc/apk/arch
+COPY scripts/collect-licenses.sh licenses/APK-MANIFEST /tmp/apk-licenses/
+RUN sh /tmp/apk-licenses/collect-licenses.sh --apk /image \
+        --manifest /tmp/apk-licenses/APK-MANIFEST --out /out/usr/share/licenses
+
 # The /tests-passed marker below is the only graph edge that makes a
 # default-target build execute tests/smoke.sh, so a smoke failure fails the build.
 FROM runtime AS test
@@ -343,6 +353,7 @@ RUN sh /tmp/tests/smoke.sh && touch /tests-passed
 FROM runtime AS final
 COPY --from=test /tests-passed /tests-passed
 COPY --from=source-checks /source-checks-passed /source-checks-passed
+COPY --from=apk-licenses /out/usr/share/licenses/ /usr/share/licenses/
 
 # No USER: root is required at container init (see .trivyignore).
 
