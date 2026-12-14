@@ -1,7 +1,9 @@
 // Command nut-exporter serves the UPS state upsd reports, and the state the
 // image's own shell processes record, as Prometheus metrics on GET /metrics,
 // the image's health verdict on GET /healthz and whether upsd serves on GET
-// /readyz. entrypoint.sh starts it, validates its settings and supervises it.
+// /readyz, to requests the container makes to localhost or its own address
+// and to the Host names ALLOWED_HOSTS lists. entrypoint.sh starts it,
+// validates the settings its command line carries and supervises it.
 package main
 
 import (
@@ -91,13 +93,15 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	if err != nil {
 		return err
 	}
+	hosts := allowedHosts(os.Getenv("ALLOWED_HOSTS"), logger)
 	ops, err := httpserver.ListenOps(ctx, httpserver.OpsConfig{
-		Setting: "METRICS_ADDRESS:METRICS_PORT",
-		Addr:    cfg.listen,
-		Metrics: reg.Handler(),
-		Healthz: healthzHandler(upsd),
-		Readyz:  readyzHandler(upsd, state, ctx.Done()),
-		Logger:  logger,
+		Setting:    "METRICS_ADDRESS:METRICS_PORT",
+		Addr:       cfg.listen,
+		HostPolicy: func() *httpserver.HostPolicy { return hosts },
+		Metrics:    reg.Handler(),
+		Healthz:    healthzHandler(upsd),
+		Readyz:     readyzHandler(upsd, state, ctx.Done()),
+		Logger:     logger,
 	})
 	if err != nil {
 		return err
@@ -110,6 +114,25 @@ func run(ctx context.Context, args []string, logger *slog.Logger) error {
 	}
 	logger.Info("metrics exporter listening", "address", ops.Addr().String())
 	return httpserver.RunWithOps(ctx, ops)
+}
+
+const allowedHostsSetting = "ALLOWED_HOSTS"
+
+// allowedHosts parses ALLOWED_HOSTS into the ops listener's Host allowlist. An
+// entry no Host can match is dropped and logged by its one-based position,
+// never its text, which can hold a credential; the other entries still apply.
+func allowedHosts(raw string, logger *slog.Logger) *httpserver.HostPolicy {
+	policy, refused := httpserver.ParseHostSetting(allowedHostsSetting, httpserver.SplitHostSetting(raw),
+		httpserver.WithHostAllowlistLogger(logger))
+	if len(refused.Setting) > 0 {
+		positions := make([]int, len(refused.Setting))
+		for i, index := range refused.Setting {
+			positions[i] = index + 1
+		}
+		logger.Warn("ALLOWED_HOSTS entries dropped", "setting", allowedHostsSetting, "positions", positions,
+			"want", "a bare host name or IP address, with no scheme, path, CIDR prefix or wildcard")
+	}
+	return policy
 }
 
 // buildRegistry returns the registry run serves on /metrics.

@@ -6,7 +6,7 @@ This page explains what runs inside the container, how it recovers a UPS that st
 
 One container runs three NUT programs that normally deploy separately. They are the UPS driver, the `upsd` server that answers clients on port 3493, and the `upsmon` monitor that starts the shutdown. Unless `METRICS_PORT=0`, a small exporter also runs beside them and reads `upsd` at each scrape of its metrics page. NUT, libmodbus and Net-SNMP are compiled from pinned upstream sources on Alpine Linux.
 
-At each start the entrypoint checks every setting, writes NUT's config files from them, and starts the exporter, then the driver, then `upsd`, then `upsmon`. An exporter that cannot listen on its address stops the boot, and one that exits later is started again. The entrypoint waits up to 90 seconds for the driver and 30 seconds for `upsd`. A daemon that fails to start inside its bound stops the boot, and the container exits with a non-zero code.
+At each start the entrypoint checks every setting except `ALLOWED_HOSTS`, writes NUT's config files from them, and starts the exporter, then the driver, then `upsd`, then `upsmon`. An exporter that cannot listen on its address stops the boot, and one that exits later is started again. The entrypoint waits up to 90 seconds for the driver and 30 seconds for `upsd`. A daemon that fails to start inside its bound stops the boot, and the container exits with a non-zero code. The exporter reads `ALLOWED_HOSTS` itself, drops a bad entry and still starts, as [The metrics port](configuration.md#the-metrics-port) shows.
 
 On `SIGTERM` the container stops the watchdog, the D-Bus check, the exporter and every NUT daemon before it exits.
 

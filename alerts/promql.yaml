@@ -22,9 +22,10 @@ groups:
           summary: "nut-upsd is not being scraped"
           description: >
             No successful scrape for 5m: the container is stopped,
-            crash-looping or refusing to start, METRICS_PORT is 0, or the
-            scrape cannot reach the exporter. Check the container's state and
-            its log.
+            crash-looping or refusing to start, METRICS_PORT is 0, the scrape
+            cannot reach the exporter, or the exporter refuses the scrape's
+            Host with 403 host_not_allowed because ALLOWED_HOSTS does not list
+            it. Check the container's state and its log.
       # The flag rules read ups.status, which the exporter serves only while
       # upsd has fresh data. With stale data they resolve and
       # NutUpsdCommsLost takes over.
