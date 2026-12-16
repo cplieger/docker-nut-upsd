@@ -12,8 +12,9 @@ import (
 	"github.com/cplieger/go/filesafe"
 )
 
-// The files lifecycle.sh and entrypoint.sh write into the wrapper state
-// directory, one writer each. Renaming one breaks the shell writer silently.
+// The files in the wrapper state directory, one writer each: lifecycle.sh and
+// entrypoint.sh write all but readyFile, which the exporter writes itself
+// (writeReady). Renaming one breaks its writer silently.
 const (
 	driverRestartsFile = "driver-restarts"
 	upsmonPIDFile      = "upsmon.pid"
@@ -34,8 +35,9 @@ type wrapperState struct {
 }
 
 // read returns the trimmed content of one state file. A missing file, a
-// symlink, anything but a regular file (a FIFO there does not block the
-// scrape), or one over maxStateBytes reads as absent.
+// symlink as the file itself (the directory path is the image's own),
+// anything but a regular file (a FIFO there does not block the scrape), or one
+// over maxStateBytes reads as absent.
 func (s wrapperState) read(name string) (value string, info os.FileInfo, ok bool) {
 	f, info, err := filesafe.OpenRegularNoFollow(filepath.Join(s.dir, name))
 	if err != nil {
