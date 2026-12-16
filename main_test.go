@@ -45,6 +45,9 @@ func TestParseArgsRequiresEverySetting(t *testing.T) {
 	if _, err := parseArgs(append(full, "extra")); err == nil {
 		t.Error("a stray argument was accepted")
 	}
+	if _, err := parseArgs(append(append([]string{}, full...), "-state-dir", "nut-state")); err == nil {
+		t.Error("a relative -state-dir was accepted")
+	}
 	// ListenOps reads a blank address as the listener turned off.
 	if _, err := parseArgs(append(append([]string{}, full...), "-listen", " \u200b\t")); err == nil {
 		t.Error("a -listen of only spaces and invisible runes was accepted")

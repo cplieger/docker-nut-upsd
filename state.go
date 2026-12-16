@@ -2,15 +2,19 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cplieger/go/filesafe"
 )
 
-// The files lifecycle.sh and entrypoint.sh write into the wrapper state
-// directory, one writer each. Renaming one breaks the shell writer silently.
+// The files in the wrapper state directory, one writer each: lifecycle.sh and
+// entrypoint.sh write all but readyFile, which the exporter writes itself
+// (writeReady). Renaming one breaks its writer silently.
 const (
 	driverRestartsFile = "driver-restarts"
 	upsmonPIDFile      = "upsmon.pid"
@@ -19,7 +23,8 @@ const (
 	drainFile          = "draining"
 )
 
-// maxStateBytes bounds a read of one state file; each holds one short line.
+// maxStateBytes bounds a read of one state file; each holds one short line,
+// so a larger file is not one the shell writers wrote and reads as absent.
 const maxStateBytes = 64
 
 // wrapperState reads the state the image's shell processes record, which no
@@ -29,19 +34,21 @@ type wrapperState struct {
 	proc string
 }
 
+// read returns the trimmed content of one state file. A missing file, a
+// symlink as the file itself (the directory path is the image's own),
+// anything but a regular file (a FIFO there does not block the scrape), or one
+// over maxStateBytes reads as absent.
 func (s wrapperState) read(name string) (value string, info os.FileInfo, ok bool) {
-	f, err := os.Open(filepath.Join(s.dir, name))
+	f, info, err := filesafe.OpenRegularNoFollow(filepath.Join(s.dir, name))
 	if err != nil {
 		return "", nil, false
 	}
 	defer f.Close()
-	info, err = f.Stat()
-	if err != nil || !info.Mode().IsRegular() {
+	data, err := filesafe.ReadBoundedFile(context.Background(), f, maxStateBytes)
+	if err != nil {
 		return "", nil, false
 	}
-	buf := make([]byte, maxStateBytes)
-	n, _ := f.Read(buf)
-	return strings.TrimSpace(string(buf[:n])), info, true
+	return strings.TrimSpace(string(data)), info, true
 }
 
 // draining reports whether PID 1 has entered teardown.

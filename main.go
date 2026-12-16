@@ -71,6 +71,11 @@ func parseArgs(args []string) (config, error) {
 			return config{}, fmt.Errorf("%s is required", name)
 		}
 	}
+	// The state reads open absolute paths only, so a relative directory
+	// would read every record as absent.
+	if !filepath.IsAbs(c.stateDir) {
+		return config{}, errors.New("-state-dir must be an absolute path")
+	}
 	return c, nil
 }
 
