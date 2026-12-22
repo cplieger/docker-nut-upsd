@@ -106,13 +106,13 @@ func (e *exporter) register(reg *measure.Registry) error {
 // registerBuildInfo serves build_info at 1, labelled with the releases this
 // image runs, for a query to join on.
 func registerBuildInfo(reg *measure.Registry) error {
-	info := measure.NewLabeledGauge("build_info",
-		"Always 1; the labels are the image release and the NUT release it runs.", measure.UnitNone,
+	info := measure.NewInfo("build_info",
+		"Always 1; the labels are the image release and the NUT release it runs.",
 		[]string{"version", "nut_version"})
 	if err := reg.Register(info); err != nil {
 		return err
 	}
-	info.Set(1, version, nutVersion)
+	info.Set(version, nutVersion)
 	return nil
 }
 
