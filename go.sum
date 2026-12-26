@@ -18,8 +18,8 @@ github.com/cplieger/go/measure/v3 v3.0.0-dev.7 h1:RfMixd4yWEJDNUijVtHdhZvq2yB7Pe
 github.com/cplieger/go/measure/v3 v3.0.0-dev.7/go.mod h1:eaRTrJbcxUd/CtwKxNTVoJ4c3O30mNc/wJmQsSNGUmA=
 github.com/cplieger/go/proxyrule v1.0.0-dev.1 h1:VsgdcQcKz3y28RJoSp77vD5WgRCnSl1OTl+AcAc3u+Y=
 github.com/cplieger/go/proxyrule v1.0.0-dev.1/go.mod h1:gEb62MDwqpedBLboiK6S7UCM/NiyYUuYABbIolKywSQ=
-github.com/cplieger/go/slogx v1.2.0-dev.6 h1:jFf+qUR2DMFA66+a6NdW0Rk8CHffNWJOAHZeeC7K25M=
-github.com/cplieger/go/slogx v1.2.0-dev.6/go.mod h1:r0VpGqAAjjlX2zGtTlXxeA5LAku/UX0sKonsSUmTlYs=
+github.com/cplieger/go/slogx v1.2.0-dev.7 h1:w1zRNhg0aFCCrTi/9+YGujxMupS5P2RheXF4PnObS9U=
+github.com/cplieger/go/slogx v1.2.0-dev.7/go.mod h1:r0VpGqAAjjlX2zGtTlXxeA5LAku/UX0sKonsSUmTlYs=
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.19 h1:3CpqdYmUpkw46CtbbObRQFKErWOlGLvtL8jisIhc0hw=
 github.com/cplieger/go/ssrf/v2 v2.0.0-dev.19/go.mod h1:t7H0TWgMbX9DmtUqSFn8VnW/4thI49TZp59RuLIkOY0=
 github.com/cplieger/go/textsafe v1.2.0-dev.3 h1:TvyPxET3BOu9Rflte2zXyILuVtDh3Cv0vBol3RBQ/C8=
