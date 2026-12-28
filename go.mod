@@ -6,7 +6,7 @@ require (
 	github.com/cplieger/go/apptest v1.0.0-dev.27
 	github.com/cplieger/go/filesafe v1.3.0-dev.24
 	github.com/cplieger/go/health/v2 v2.1.0-dev.17
-	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.71
+	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.83
 	github.com/cplieger/go/measure/v3 v3.0.0-dev.7
 )
 
@@ -14,10 +14,11 @@ require (
 	github.com/VictoriaMetrics/metrics v1.45.1 // indirect
 	github.com/VictoriaMetrics/metricsql v0.87.6 // indirect
 	github.com/cplieger/go/errcode v1.0.0-dev.9 // indirect
-	github.com/cplieger/go/jsonx/v2 v2.0.0-dev.2 // indirect
+	github.com/cplieger/go/jsonx/v2 v2.0.0-dev.3 // indirect
+	github.com/cplieger/go/masked v1.1.0-dev.3 // indirect
 	github.com/cplieger/go/proxyrule v1.0.0-dev.2 // indirect
 	github.com/cplieger/go/slogx v1.2.0-dev.8 // indirect
-	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.23 // indirect
+	github.com/cplieger/go/ssrf/v2 v2.0.0-dev.24 // indirect
 	github.com/cplieger/go/textsafe v1.2.0-dev.4 // indirect
 	github.com/cplieger/go/urlform v1.3.0-dev.6 // indirect
 	github.com/valyala/fastrand v1.1.0 // indirect

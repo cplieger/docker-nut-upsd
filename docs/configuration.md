@@ -30,7 +30,7 @@ The container refuses to start when a value would break a NUT config file. It re
 | `API_PORT` | Port the server listens on | `3493` |
 | `METRICS_PORT` | Port the built-in exporter serves Prometheus metrics, `/healthz` and `/readyz` on. `0` starts no exporter. Must differ from `API_PORT`. Published only if you map it | `9199` |
 | `METRICS_ADDRESS` | Address the exporter listens on. Write IPv6 without brackets. A value it cannot listen on stops the container at startup | `$API_ADDRESS` |
-| `ALLOWED_HOSTS` | Comma-separated `Host` names or IPs the metrics port serves, such as `nut-upsd`, the name your scraper uses. Unset, only in-container requests pass | Unset |
+| `ALLOWED_HOSTS` | Comma-separated host names your scraper and health prober use in the URL, such as `nut-upsd`. An IP address and `localhost` need no entry | Unset |
 | `POLLFREQ` | Seconds between status checks on mains power. `1` or more | `5` |
 | `POLLFREQALERT` | Seconds between status checks on battery. `1` or more | `5` |
 | `DEADTIME` | Seconds without fresh data before the UPS counts as lost | `15` |
@@ -109,7 +109,7 @@ NUT starts the shutdown when the UPS is on battery and its low-battery flag is s
 
 ## The metrics port
 
-To scrape the exporter from another container or machine, publish `METRICS_PORT` and list your scraper's name in `ALLOWED_HOSTS`:
+To scrape the exporter from another container or machine, publish `METRICS_PORT`. If the scraper calls it by a name, list that name in `ALLOWED_HOSTS`:
 
 ```yaml
 services:
@@ -120,9 +120,9 @@ services:
       - "9199:9199"
 ```
 
-List `nut-upsd` for the target `nut-upsd:9199`, and the address an outside prober uses. A request whose `Host` is not listed gets `403` with the code `host_not_allowed`, and the log shows `httpserver: host not allowed` at WARN with that `host`. A request made inside the container to `localhost`, `127.0.0.1` or its own address always passes, so unset, only those are served. A request through a published port comes from outside the container, even one to `127.0.0.1` on the Docker host, so its `Host` needs an entry too.
+The port answers a request that calls it by an IP address or `localhost`. A name in the URL, such as `nut-upsd` in `http://nut-upsd:9199/metrics`, has to be listed. Any other name gets `403` with the code `host_not_allowed`, and the log shows `httpserver: host not allowed` at WARN with that `host`. This keeps a web page in your browser from reading the port through a name of its own.
 
-Each entry is a host name or IP address, with an optional port. Any other entry is dropped, such as `http://nut-upsd`, `10.0.0.0/8` or `*.lan`. The start log shows `ALLOWED_HOSTS entries dropped` with the entry's position, counted from 1, never its text. The other entries still apply.
+Each entry is a host name or IP address, with an optional port. Any other entry is dropped, such as `http://nut-upsd`, `10.0.0.0/8` or `*.lan`. The start log shows `httpserver: dropped the ops host entries no Host can match` with the entry's position, counted from 1, never its text. The other entries still apply.
 
 ## Host shutdown
 

@@ -6,7 +6,7 @@ docker-nut-upsd serves a Prometheus metrics page for the UPS and its shutdown pa
 
 | You run | You get | You set up |
 | --- | --- | --- |
-| Prometheus, Mimir or VictoriaMetrics, with Alertmanager | the UPS state alerts and `NutUpsdDown` from the metrics, and the [dashboard](#dashboard) of charge, runtime and load | publish port 9199, list the scraper's name in `ALLOWED_HOSTS`, scrape it as job `nut-upsd`, load [`alerts/promql.yaml`](../alerts/promql.yaml) |
+| Prometheus, Mimir or VictoriaMetrics, with Alertmanager | the UPS state alerts and `NutUpsdDown` from the metrics, and the [dashboard](#dashboard) of charge, runtime and load | publish port 9199, list the name your scraper uses in `ALLOWED_HOSTS`, scrape it as job `nut-upsd`, load [`alerts/promql.yaml`](../alerts/promql.yaml) |
 | Prometheus and Loki, with Alertmanager | the alerts above, plus the event alerts no metric can carry: a forced shutdown, a failed poweroff, an error line | the row above, plus the `nut-upsd-events` group of [`alerts/logql.yaml`](../alerts/logql.yaml) |
 | Loki and Alertmanager, no metric store | every alert except `NutUpsdDown`, from the log | both groups of `alerts/logql.yaml` |
 | Grafana-managed alerting only | the same rules, imported into Grafana | a Prometheus or Loki data source, then the rules above |
@@ -16,7 +16,7 @@ With no monitoring stack, consider Home Assistant's [NUT integration](https://ww
 
 ## Metrics
 
-The image runs a small exporter that serves `GET /metrics` on `METRICS_PORT`, `9199` by default, and `METRICS_PORT=0` starts no exporter. It listens on `METRICS_ADDRESS`, which defaults to the value of `API_ADDRESS`. The compose example does not publish the port, so add `- "9199:9199"` under `ports:` for a scraper on another machine. List your scraper's name in [`ALLOWED_HOSTS`](configuration.md#the-metrics-port). The page has no login and shows the same UPS state port 3493 gives anyone, so publish it only to your monitoring network.
+The image runs a small exporter that serves `GET /metrics` on `METRICS_PORT`, `9199` by default, and `METRICS_PORT=0` starts no exporter. It listens on `METRICS_ADDRESS`, which defaults to the value of `API_ADDRESS`. The compose example does not publish the port, so add `- "9199:9199"` under `ports:` for a scraper on another machine. A scraper that calls it by a name needs that name in [`ALLOWED_HOSTS`](configuration.md#the-metrics-port). The page has no login and shows the same UPS state port 3493 gives anyone, so publish it only to your monitoring network.
 
 The exporter asks `upsd` for the UPS's variables at each scrape, with a 3-second bound. It also reads the state the image's own processes record, which covers the comms watchdog's driver restarts, the `upsmon` parent and the D-Bus poweroff check.
 
@@ -96,7 +96,7 @@ Thresholds, `for:` windows and the `severity` labels are starting points. Change
 
 [`grafana-dashboard.json`](../grafana-dashboard.json) imports as the NUT upsd dashboard. It reads the metrics above from a Prometheus data source and needs Grafana 13.2 or newer. When you run more than one container, the UPS variable picks the exporter to show. It has two tabs:
 
-- Overview shows the UPS status in words. Below it, a Needs attention row appears only while an alert from `alerts/promql.yaml` fires, with one tile per rule. Each tile reads its rule's `ALERTS` series, which Prometheus and the Mimir ruler store beside your metrics, so the row stays hidden while those rules are not loaded. Graphs below chart the charge and the runtime against their low battery marks, the load, the mains and output voltage, and when the UPS ran on battery; each line graph's legend shows its latest value.
+- Overview shows the UPS status in words. Below it, a Needs attention row appears only while an alert from `alerts/promql.yaml` fires, with one tile per rule. Each tile reads its rule's `ALERTS` series, which Prometheus and the Mimir ruler store beside your metrics, so the row stays hidden while those rules are not loaded. Graphs below chart the charge and the runtime against their low battery marks, the load, the mains and output voltage, and when the UPS ran on battery. Each line graph's legend shows its latest value.
 - Exporter health shows whether the scrape, `upsd` and the UPS data are healthy, the driver restarts the comms watchdog made, and the state of host poweroff, the D-Bus check and the `upsmon` parent.
 
 The status box shows the forced-shutdown flag (`FSD`) while the UPS reports it. The forced-shutdown event, a failed poweroff, an error line and the other events of the `nut-upsd-events` group of `alerts/logql.yaml` leave no series, so they stay in the log and in that group.
@@ -113,7 +113,7 @@ The dashboard is versioned with the image, and the `grafana-dashboard.json` of r
 
 **What healthy means.** `upsd` answers within 3 seconds with a fresh `ups.status` for the UPS. Stale data, a driver that is not connected or an `upsd` that does not answer makes the container unhealthy. A UPS on battery is still healthy, because the check reports the link to the UPS, not the power state. `/healthz` and the Docker healthcheck ask `upsd` the same question, so they give the same answer.
 
-**What ready means.** `upsd` answers the NUT protocol within 3 seconds, so your NUT clients on port 3493 are served. `/readyz` stays 200 while the UPS data is stale or the driver is not connected, because `upsd` still answers its clients and they see that state themselves; that is what `/healthz` reports. It answers 503 at boot until `upsd` starts, whenever `upsd` refuses connections or does not answer, and from the moment the container starts to stop, before it stops `upsd`. A check already waiting on `upsd` when the stop begins also answers 503.
+**What ready means.** `upsd` answers the NUT protocol within 3 seconds, so your NUT clients on port 3493 are served. `/readyz` stays 200 while the UPS data is stale or the driver is not connected, because `upsd` still answers its clients and they see that state themselves. That is what `/healthz` reports. It answers 503 at boot until `upsd` starts, whenever `upsd` refuses connections or does not answer, and from the moment the container starts to stop, before it stops `upsd`. A check already waiting on `upsd` when the stop begins also answers 503.
 
 **Docker health.** The image checks itself every 30 seconds with `upsc <UPS_NAME>@<address>:<API_PORT> ups.status`, which asks `upsd` inside the container for the UPS status, on `API_ADDRESS` or on loopback for the default `0.0.0.0`. Docker marks the container unhealthy after 3 failures, and allows 135 seconds after a start. Docker's health status notifies nobody on its own, and Docker does not restart an unhealthy container. The comms watchdog restarts the driver after `COMMS_RECOVERY_TIMEOUT` seconds of stale data, and the container exits when `upsd` stops answering for about a minute, as [How docker-nut-upsd works](how-it-works.md) explains.
 
@@ -127,6 +127,6 @@ The dashboard is versioned with the image, and the `grafana-dashboard.json` of r
 
 Every NUT client also logs its own `COMMBAD` and `NOCOMM` events when it loses this server. A `upsmon` that hangs while its parent stays alive is not detected.
 
-**Probing from outside.** Check `GET http://<host>:9199/healthz`, with `<host>` listed in `ALLOWED_HOSTS`, and pass on status 200 only. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 135 seconds after a first start. Publish the port to the prober's network first. With `METRICS_PORT=0`, probe TCP port 3493 instead, which proves only that `upsd` accepts connections.
+**Probing from outside.** Check `GET http://<host>:9199/healthz` and pass on status 200 only. When `<host>` is a name other than `localhost`, list it in `ALLOWED_HOSTS`. Do not match the body. Use a 5-second timeout, check every 60 seconds, alert after 3 failures, and wait 135 seconds after a first start. Publish the port to the prober's network first. With `METRICS_PORT=0`, probe TCP port 3493 instead, which proves only that `upsd` accepts connections.
 
-A Kubernetes readiness probe uses `httpGet` on `/readyz` at port 9199 with `timeoutSeconds: 5`, since the check waits up to 3 seconds for `upsd`. Set its `httpHeaders` `Host` to a name `ALLOWED_HOSTS` lists, or the kubelet's pod IP gets `403`. A Kubernetes liveness probe that must ignore the UPS link uses a `tcpSocket` probe on port 3493.
+A Kubernetes readiness probe uses `httpGet` on `/readyz` at port 9199 with `timeoutSeconds: 5`, since the check waits up to 3 seconds for `upsd`. The kubelet calls the pod by its IP address, which needs no entry in `ALLOWED_HOSTS`. A Kubernetes liveness probe that must ignore the UPS link uses a `tcpSocket` probe on port 3493.
