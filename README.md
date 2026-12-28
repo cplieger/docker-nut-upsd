@@ -49,6 +49,7 @@ services:
       UPS_PORT: "auto"  # auto finds a USB UPS. For serial and network UPSes, see docs/configuration.md
       API_USER: "monuser"
       API_PASSWORD: "secret"  # your NUT clients log in with it. If no Synology NAS uses this server, change it
+      ALLOWED_HOSTS: "nut-upsd"  # the name a Prometheus in the same Docker network uses. An IP address needs none
 
     ports:
       - "3493:3493"

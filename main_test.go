@@ -291,6 +291,8 @@ func TestAllowedHosts(t *testing.T) {
 	} {
 		if status, body := getWithHost(t, addr, host); status != want {
 			t.Errorf("Host %q = %d %q, want %d", host, status, body, want)
+		} else if want == http.StatusForbidden && !strings.Contains(body, "ALLOWED_HOSTS") {
+			t.Errorf("Host %q: %q, want the setting to change", host, body)
 		}
 	}
 }
