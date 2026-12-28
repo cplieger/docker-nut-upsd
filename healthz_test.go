@@ -90,6 +90,7 @@ func TestHealthzFollowsTheUPSStatusFreshness(t *testing.T) {
 	}{
 		{name: "fresh status", vars: [][2]string{{"ups.status", "OL"}, {"battery.charge", "100"}}, healthy: true},
 		{name: "fresh status on battery", vars: [][2]string{{"ups.status", "OB DISCHRG LB"}}, healthy: true},
+		{name: "driver has not told everything yet", vars: [][2]string{{"ups.status", "WAIT"}}},
 		{name: "stale data", errCode: "DATA-STALE"},
 		{name: "driver not connected", errCode: "DRIVER-NOT-CONNECTED"},
 		{name: "unknown UPS", errCode: "UNKNOWN-UPS"},

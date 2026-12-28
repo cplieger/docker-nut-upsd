@@ -33,7 +33,7 @@ type System interface {
 	DriverServes(name string) bool
 	// StopUpsmon asks upsmon to end. Its own parent process, which we started,
 	// takes no signal for it.
-	StopUpsmon(ctx context.Context) error
+	StopUpsmon() error
 	// UpsdAnswers reports whether upsd speaks NUT's protocol, and Fresh whether
 	// it has current data of the UPS as well.
 	UpsdAnswers(ctx context.Context) bool
@@ -288,16 +288,18 @@ func (l *Lead) stop(p parts) {
 	l.Log.Info("stopping NUT services")
 	ctx := context.Background()
 	if p.upsmon != nil && !ended(p.upsmon) {
-		limited, cancel := context.WithTimeout(ctx, stopLimit)
-		if err := l.System.StopUpsmon(limited); err != nil {
+		if err := l.System.StopUpsmon(); err != nil {
 			l.Log.Warn("upsmon stop failed", "err", err.Error())
+		}
+		limit := time.After(stopLimit)
+		if l.Settings.PowerOffHost && l.System.PoweringOff() {
+			limit = nil // upsmon's child is still asking the host to power off
 		}
 		select {
 		case <-p.upsmon.Done():
-		case <-limited.Done():
+		case <-limit:
 			p.upsmon.Signal(syscall.SIGKILL)
 		}
-		cancel()
 	}
 	end(ctx, p.upsd, stopLimit)
 	l.mu.Lock()
@@ -334,6 +336,10 @@ func end(ctx context.Context, p Process, limit time.Duration) (killed bool) {
 		return false
 	case <-time.After(limit):
 		p.Signal(syscall.SIGKILL)
+		select {
+		case <-p.Done():
+		case <-time.After(time.Second): // one that waits for its device cannot end
+		}
 		return true
 	}
 }

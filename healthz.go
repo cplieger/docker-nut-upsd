@@ -17,14 +17,8 @@ type upsStatusFresh struct {
 	upsd upsd.Client
 }
 
-// Healthy reports whether upsd answered with the UPS's ups.status. upsd runs
-// the same ups_available check before LIST VAR as before the GET VAR upsc
-// sends (NUT v2.8.5 server/netlist.c, server/netget.c).
-func (s upsStatusFresh) Healthy() bool {
-	vars, err := s.upsd.Vars(context.Background())
-	_, ok := vars["ups.status"]
-	return err == nil && ok
-}
+// Healthy reports whether upsd answered with the UPS's ups.status.
+func (s upsStatusFresh) Healthy() bool { return s.upsd.Status(context.Background()) == nil }
 
 func healthzHandler(server upsd.Client) http.Handler {
 	return health.CheckHandler(health.Check{Signal: upsStatusFresh{upsd: server}, Reason: upsStatusStaleReason})

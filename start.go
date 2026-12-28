@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -43,7 +44,6 @@ func start(ctx context.Context, log *slog.Logger) int {
 		log.Error("the start failed", "err", err.Error())
 		return 1
 	}
-	go reap(ctx)
 	return l.Run(ctx)
 }
 
@@ -53,22 +53,23 @@ func prepare(ctx context.Context, s *settings.Settings, log *slog.Logger) (*lead
 	if err != nil {
 		return nil, err
 	}
-	err = clean(ctx, log)
-	if err != nil {
-		return nil, err
-	}
 	own, err := readOwn(ctx, log)
 	if err != nil {
 		return nil, err
 	}
-	conf := upsConf{Drivers: []driver{{s.UPSName, s.UPSDriver, s.UPSPort}}, Tries: 1, Pause: 5 * time.Second}
+	conf := upsConf{Drivers: []driver{{s.UPSName, s.UPSDriver, s.UPSPort}}, Tries: 1, Pause: 5 * time.Second, StateDir: stateDir}
 	if data, ok := own["ups.conf"]; ok {
 		if conf, err = parseUPSConf(data, s.UPSName); err != nil {
 			return nil, err
 		}
 	}
+	// NUT takes the variable first (common/common.c, dflt_statepath).
+	conf.StateDir = cmp.Or(os.Getenv("NUT_STATEPATH"), conf.StateDir)
+	if err := clean(ctx, conf.StateDir, log); err != nil {
+		return nil, err
+	}
 	h := &host.Host{
-		Life: context.WithoutCancel(ctx), Upsd: upsd.Client{Addr: s.UpsdAddr(), UPS: s.UPSName}, StateDir: stateDir, PowerdownFlag: powerdownFlag,
+		Life: context.WithoutCancel(ctx), Upsd: upsd.Client{Addr: s.UpsdAddr(), UPS: s.UPSName}, StateDir: conf.StateDir, PowerdownFlag: powerdownFlag,
 		Drivers: map[string]string{}, Group: group, Log: log,
 	}
 	l := &lead.Lead{System: h, Settings: s, Tries: conf.Tries, Pause: conf.Pause, Log: log}
@@ -104,7 +105,7 @@ func mounts(s *settings.Settings, usb bool) error {
 // clean removes what an earlier run in the same container left. Process numbers
 // begin anew, so an old PID file can name a program of today, and NUT would
 // refuse to start beside it.
-func clean(ctx context.Context, log *slog.Logger) error {
+func clean(ctx context.Context, stateDir string, log *slog.Logger) error {
 	pids, err := filepath.Glob(stateDir + "/*.pid")
 	if err != nil {
 		return err
@@ -167,12 +168,14 @@ type upsConf struct {
 	Drivers []driver
 	Tries   int
 	Pause   time.Duration
+	// StateDir is where the drivers open their sockets.
+	StateDir string
 }
 
 // parseUPSConf reads an operator's own ups.conf as far as we start by it. NUT
 // itself reads the file, and says what is wrong with the rest.
 func parseUPSConf(data []byte, watched string) (upsConf, error) {
-	c := upsConf{Tries: 1, Pause: 5 * time.Second}
+	c := upsConf{Tries: 1, Pause: 5 * time.Second, StateDir: stateDir}
 	found := false
 	for in := bufio.NewScanner(bytes.NewReader(data)); in.Scan(); {
 		line, _, _ := strings.Cut(in.Text(), "#")
@@ -188,6 +191,8 @@ func parseUPSConf(data []byte, watched string) (upsConf, error) {
 		if len(c.Drivers) == 0 {
 			n, err := strconv.Atoi(value)
 			switch {
+			case strings.EqualFold(key, "statepath"):
+				c.StateDir = value
 			case err != nil || n < 0:
 			case key == "maxretry":
 				c.Tries = max(n, 1)

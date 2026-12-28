@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -14,6 +13,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -39,6 +40,8 @@ type Host struct {
 	Exporter      func() (*exec.Cmd, error)
 	ExporterReady func() bool
 	Log           *slog.Logger
+
+	upsmon *exec.Cmd
 }
 
 const usbDevices = "/dev/bus/usb"
@@ -60,7 +63,8 @@ func (h *Host) StartUpsd() (lead.Process, error) {
 // StartUpsmon runs NUT's monitor. Its lines go out as they come, since the
 // alert rules read them.
 func (h *Host) StartUpsmon() (lead.Process, error) {
-	return h.start(exec.CommandContext(h.Life, "/usr/sbin/upsmon", "-F"), "")
+	h.upsmon = exec.CommandContext(h.Life, "/usr/sbin/upsmon", "-F")
+	return h.start(h.upsmon, "")
 }
 
 // StartExporter runs the metrics exporter.
@@ -88,9 +92,44 @@ func (h *Host) DriverServes(name string) bool {
 }
 
 // StopUpsmon asks upsmon's working half to end. The other half, our child, ends
-// with it.
-func (*Host) StopUpsmon(ctx context.Context) error {
-	return run(ctx, "/usr/sbin/upsmon", "-c", "stop")
+// with it. "upsmon -c stop" would take the number from a file that the user nut
+// may write.
+func (h *Host) StopUpsmon() error {
+	parent := h.upsmon.Process.Pid
+	for _, pid := range children("/proc", parent, "upsmon") {
+		half, err := os.FindProcess(pid)
+		if err != nil {
+			return err
+		}
+		// The handle stays with one process, so this look decides whose it is.
+		if slices.Contains(children("/proc", parent, "upsmon"), pid) {
+			return half.Signal(syscall.SIGTERM)
+		}
+	}
+	return errors.New("its working half is gone")
+}
+
+// children lists the children of parent that are called name.
+func children(proc string, parent int, name string) (pids []int) {
+	files, _ := filepath.Glob(proc + "/[0-9]*/stat")
+	for _, file := range files {
+		stat, err := os.ReadFile(file)
+		if err != nil {
+			continue
+		}
+		// "7 (name) S 1 ...", and the name can hold brackets and spaces (proc(5)).
+		open, shut := bytes.IndexByte(stat, '('), bytes.LastIndexByte(stat, ')')
+		if open < 0 || shut < open || string(stat[open+1:shut]) != name {
+			continue
+		}
+		if fields := bytes.Fields(stat[shut+1:]); len(fields) < 2 || string(fields[1]) != strconv.Itoa(parent) {
+			continue
+		}
+		if pid, err := strconv.Atoi(filepath.Base(filepath.Dir(file))); err == nil {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
 }
 
 // UpsdAnswers reports whether upsd speaks its protocol, whatever it knows of
@@ -158,9 +197,10 @@ func (h *Host) start(cmd *exec.Cmd, name string) (lead.Process, error) {
 	cmd.Env = append(environment(), cmd.Env...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	var log io.Closer = io.NopCloser(nil)
 	if name != "" {
 		w := h.lines(name)
-		cmd.Stdout, cmd.Stderr = w, w
+		cmd.Stdout, cmd.Stderr, log = w, w, w
 	}
 	// A program of its own that outlives it must not keep us waiting.
 	cmd.WaitDelay = time.Second
@@ -169,11 +209,13 @@ func (h *Host) start(cmd *exec.Cmd, name string) (lead.Process, error) {
 		_ = f.Close() // the program has its own copy now
 	}
 	if err != nil {
+		_ = log.Close()
 		return nil, err
 	}
 	p := &process{cmd: cmd, done: make(chan struct{})}
 	go func() {
 		_ = cmd.Wait()
+		_ = log.Close()
 		p.code = exitCode(cmd.ProcessState)
 		close(p.done)
 	}()
@@ -201,7 +243,7 @@ func environment() []string {
 }
 
 // lines logs what is written to it, line by line.
-func (h *Host) lines(program string) io.Writer {
+func (h *Host) lines(program string) io.WriteCloser {
 	r, w := io.Pipe()
 	go func() {
 		in := bufio.NewReaderSize(r, 4096)
@@ -216,15 +258,6 @@ func (h *Host) lines(program string) io.Writer {
 		}
 	}()
 	return w
-}
-
-// run runs a short program and answers its failure with what it said.
-func run(ctx context.Context, name string, args ...string) error {
-	out, err := output(ctx, name, args...)
-	if err != nil {
-		return fmt.Errorf("%w: %s", err, out)
-	}
-	return nil
 }
 
 func output(ctx context.Context, name string, args ...string) (string, error) {

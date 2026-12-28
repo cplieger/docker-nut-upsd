@@ -107,7 +107,7 @@ func set[T any](m *machine, v *T, to T) {
 	*v = to
 }
 
-func (m *machine) StopUpsmon(context.Context) error {
+func (m *machine) StopUpsmon() error {
 	m.note("ask upsmon")
 	if !m.noMonitor {
 		m.program("upsmon").exit(1)
@@ -218,6 +218,19 @@ func TestStopEndsWithinDockersLimit(t *testing.T) {
 				t.Errorf("%s was left running", name)
 			}
 		}
+	})
+}
+
+func TestStopLetsThePowerOffFinish(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := begin(t, &machine{noMonitor: true, powering: true}, map[string]string{"SHUTDOWN_ON_BATTERY_CRITICAL": "true"})
+		r.stop()
+		after(9 * time.Second)
+		if p := r.program("upsmon"); ended(p) {
+			t.Fatal("upsmon was ended while it powers the host off")
+		}
+		r.program("upsmon").exit(0)
+		r.ends(t, 0)
 	})
 }
 

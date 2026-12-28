@@ -119,6 +119,73 @@ func TestNoPasswordReachesAProgram(t *testing.T) {
 	}
 }
 
+func TestStopUpsmonAsksItsWorkingHalf(t *testing.T) {
+	dir := t.TempDir()
+	program, asked := filepath.Join(dir, "upsmon"), filepath.Join(dir, "asked")
+	// Another child of upsmon, such as the program that powers the host off,
+	// comes first and must not be asked.
+	script := `#!/bin/sh
+/bin/sleep 60 & other=$!
+(trap 'echo asked >"$1"; exit 0' TERM; echo here >"$1.ready"; while :; do /bin/sleep 0.02; done) & half=$!
+wait $half
+kill -0 $other && echo spared >>"$1"
+kill $other
+`
+	syscall.ForkLock.RLock()
+	err := os.WriteFile(program, []byte(script), 0o700)
+	syscall.ForkLock.RUnlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newHost(&buffer{})
+	h.upsmon = exec.CommandContext(t.Context(), program, asked)
+	p, err := h.start(h.upsmon, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		_, err := os.Stat(asked + ".ready")
+		if err == nil && len(children("/proc", h.upsmon.Process.Pid, "upsmon")) == 1 {
+			break
+		}
+	}
+	if err := h.StopUpsmon(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-p.Done():
+	case <-time.After(5 * time.Second):
+		p.Signal(syscall.SIGKILL)
+		t.Fatal("upsmon did not end with its working half")
+	}
+	if got, _ := os.ReadFile(asked); string(got) != "asked\nspared\n" {
+		t.Errorf("%q, want the working half asked and the other child spared", got)
+	}
+	if err := h.StopUpsmon(); err == nil {
+		t.Error("the stop of an upsmon that is gone is no error")
+	}
+}
+
+func TestChildren(t *testing.T) {
+	proc := t.TempDir()
+	for pid, stat := range map[string]string{
+		"10": "10 (upsmon) S 1 10", "11": "11 (wall) S 1 11", "12": "12 (upsmon) S 7 12", "13": "13 (a) S 7 (b) S 1 13", "14": "broken",
+	} {
+		if err := os.Mkdir(filepath.Join(proc, pid), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(proc, pid, "stat"), []byte(stat), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := children(proc, 1, "upsmon"); !slices.Equal(got, []int{10}) {
+		t.Errorf("children %v, want 10", got)
+	}
+	if got := children(proc, 1, "a) S 7 (b"); !slices.Equal(got, []int{13}) {
+		t.Errorf("children %v, want 13", got)
+	}
+}
+
 func TestDriverServes(t *testing.T) {
 	dir := t.TempDir()
 	h := &Host{Life: t.Context(), StateDir: dir, Drivers: map[string]string{"ups": "dummy-ups"}}

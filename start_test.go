@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"io"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -36,6 +34,7 @@ func TestParseUPSConf(t *testing.T) {
 maxretry = 3
 retrydelay = 10
 pollinterval = 2
+statePath = "/run/own"
 
 [rack]
   driver = "snmp-ups" # by the network
@@ -48,8 +47,8 @@ pollinterval = 2
 		t.Fatal(err)
 	}
 	want := []driver{{"rack", "snmp-ups", "192.0.2.5"}, {"desk", "usbhid-ups", "auto"}}
-	if !slices.Equal(c.Drivers, want) || c.Tries != 3 || c.Pause != 10*time.Second {
-		t.Errorf("read %+v, want %+v, 3 tries, 10 seconds", c, want)
+	if !slices.Equal(c.Drivers, want) || c.Tries != 3 || c.Pause != 10*time.Second || c.StateDir != "/run/own" {
+		t.Errorf("read %+v, want %+v, 3 tries, 10 seconds, /run/own", c, want)
 	}
 	if _, err := parseUPSConf([]byte("[rack]\ndriver = snmp-ups\n"), "ups"); err == nil || !strings.Contains(err.Error(), "UPS_NAME") {
 		t.Errorf("a file without the watched UPS: %v", err)
@@ -120,23 +119,6 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 		if time.Now().After(deadline) {
 			t.Fatalf("%s did not come", what)
 		}
-	}
-}
-
-func TestDeadChildren(t *testing.T) {
-	proc := t.TempDir()
-	for pid, stat := range map[string]string{
-		"10": "10 (upsmon) S 1 10", "11": "11 (wall) Z 1 11", "12": "12 (a) Z 1) Z 7 12", "13": "13 (b) Z 1) Z 1 13", "14": "broken",
-	} {
-		if err := os.Mkdir(filepath.Join(proc, pid), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(proc, pid, "stat"), []byte(stat), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if got := deadChildren(proc, 1); !slices.Equal(got, []int{11, 13}) {
-		t.Errorf("dead children %v, want 11 and 13", got)
 	}
 }
 
