@@ -42,7 +42,10 @@ type Host struct {
 	Log           *slog.Logger
 }
 
-const usbDevices = "/dev/bus/usb"
+const (
+	usbDevices = "/dev/bus/usb"
+	driver     = "driver" // how the log names one
+)
 
 var _ lead.System = (*Host)(nil)
 
@@ -50,7 +53,7 @@ var _ lead.System = (*Host)(nil)
 // the driver, so the process is the driver's own. The second F keeps the PID
 // file, which a person's own upsdrvctl reads.
 func (h *Host) StartDriver(name string) (lead.Process, error) {
-	return h.start(exec.CommandContext(h.Life, "/usr/sbin/upsdrvctl", "-FF", "start", name), "driver")
+	return h.start(exec.CommandContext(h.Life, "/usr/sbin/upsdrvctl", "-FF", "start", name), driver)
 }
 
 // StartUpsd runs NUT's server.
@@ -204,17 +207,42 @@ func environment() []string {
 	})
 }
 
-// lines logs what is written to it, line by line.
+// lately holds what was said in the last hour, nil for a program whose every
+// line counts.
+type lately map[string]time.Time
+
+func (l lately) again(text string) bool {
+	if l == nil {
+		return false
+	}
+	if time.Since(l[text]) < time.Hour {
+		return true
+	}
+	if len(l) == 100 {
+		clear(l)
+	}
+	l[text] = time.Now()
+	return false
+}
+
+// lines logs what is written to it, line by line. The same words of a driver
+// count once an hour: it repeats some at each poll, such as "is immutable" for a
+// value that ups.conf overrides.
 func (h *Host) lines(program string) io.WriteCloser {
 	r, w := io.Pipe()
 	go func() {
 		in := bufio.NewReaderSize(r, 4096)
+		var said lately
+		if program == driver {
+			said = lately{}
+		}
 		for {
 			line, _, err := in.ReadLine()
 			if err != nil {
 				return
 			}
-			if text := strings.ToValidUTF8(string(bytes.TrimSpace(line)), "?"); text != "" {
+			text := strings.ToValidUTF8(string(bytes.TrimSpace(line)), "?")
+			if text != "" && !said.again(text) {
 				h.Log.Info(text, "program", program)
 			}
 		}

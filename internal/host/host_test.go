@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -104,6 +106,29 @@ func TestADriversWordsAreNoLogLinesOfOurs(t *testing.T) {
 			t.Errorf("line %q is not ours", line)
 		}
 	}
+}
+
+func TestADriverSaysTheSameOnceAnHour(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		log := &buffer{}
+		h := newHost(log)
+		d, server := h.lines(driver), h.lines("upsd")
+		for range 60 {
+			for _, w := range []io.Writer{d, server} {
+				_, _ = io.WriteString(w, "battery.charge.low is immutable\n")
+			}
+			time.Sleep(90 * time.Second)
+		}
+		_ = d.Close()
+		_ = server.Close()
+		synctest.Wait()
+		if got := strings.Count(log.String(), "program=driver"); got != 2 {
+			t.Errorf("the driver's words stand there %d times in 90 minutes, want 2", got)
+		}
+		if got := strings.Count(log.String(), "program=upsd"); got != 60 {
+			t.Errorf("upsd's words stand there %d times, want all 60", got)
+		}
+	})
 }
 
 func TestNoPasswordReachesAProgram(t *testing.T) {

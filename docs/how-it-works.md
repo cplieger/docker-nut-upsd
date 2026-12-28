@@ -10,7 +10,7 @@ One program, `nut-upsd`, leads them. At each start it checks every setting excep
 
 On `SIGTERM` the container stops the watchdog and the D-Bus check, then `upsmon`, `upsd` and the driver, and exits within 9 seconds.
 
-The driver and `upsd` write to the container's log through the program, as `level=info` lines with `program=driver` or `program=upsd`. The lines of `upsmon` appear as it writes them.
+The driver and `upsd` write to the container's log through the program, as `level=info` lines with `program=driver` or `program=upsd`. Words that a driver repeats at each poll stand there once an hour. The lines of `upsmon` appear as it writes them.
 
 ## When the container exits on purpose
 
