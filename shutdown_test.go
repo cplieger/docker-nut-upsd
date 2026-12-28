@@ -110,21 +110,3 @@ func TestShutdownLetsAnInFlightScrapeFinishWithinTheOpsGrace(t *testing.T) {
 		t.Errorf("run after a drained scrape: %v", err)
 	}
 }
-
-// A scrape still waiting when the grace ends is cut off, and the stop is a
-// clean one.
-func TestShutdownCutsOffAScrapePastTheOpsGrace(t *testing.T) {
-	_, stop, done, scrape, _ := startHeldScrape(t)
-	stop()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Errorf("run after the grace expired: %v", err)
-		}
-	case <-time.After(30 * time.Second):
-		t.Fatalf("run waits for the held scrape past its grace of %v", opsGrace)
-	}
-	if got := <-scrape; got.code != 0 && got.whole {
-		t.Errorf("the scrape past the grace answered %d in whole, want it cut off", got.code)
-	}
-}

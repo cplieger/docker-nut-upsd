@@ -117,6 +117,7 @@ _resolve_cached_password() {
 # the password's. VAR_NAME is what a later check calls the setting.
 load_password_file() {
   _lpf_var=$1 _lpf_set='' _lpf_file='' _lpf_env=''
+  unset "${_lpf_var}_NAME"
   eval "_lpf_set=\${${_lpf_var}_FILE+x} _lpf_file=\${${_lpf_var}_FILE:-} _lpf_env=\${${_lpf_var}:-}"
   [ "$_lpf_set" = x ] || return 0
   case "$_lpf_file" in
@@ -221,12 +222,13 @@ withdraw_unused_credential_caches() {
 warn_weak_api_password() {
   _wwp_api=$(nut_stored_word "$API_PASSWORD")
   if [ "${#_wwp_api}" -lt "$PASSWORD_MIN_LENGTH" ]; then
-    printf 'level=warn msg="API_PASSWORD is weak (<%d chars; so is the shipped default). Acceptable on a trusted LAN; rotate it if your NUT client supports custom credentials."\n' \
-      "$PASSWORD_MIN_LENGTH" >&2
+    printf 'level=warn msg="%s is weak (<%d chars; so is the shipped default). Acceptable on a trusted LAN; rotate it if your NUT client supports custom credentials."\n' \
+      "${API_PASSWORD_NAME:-API_PASSWORD}" "$PASSWORD_MIN_LENGTH" >&2
   fi
   case "$API_PASSWORD" in
     *[[:space:]]*)
-      printf 'level=warn msg="API_PASSWORD contains whitespace; the bundled NUT clients send PASSWORD unquoted, so a client that does not quote it will fail to authenticate" var=API_PASSWORD\n' >&2
+      printf 'level=warn msg="%s contains whitespace; the bundled NUT clients send PASSWORD unquoted, so a client that does not quote it will fail to authenticate" var=%s\n' \
+        "${API_PASSWORD_NAME:-API_PASSWORD}" "${API_PASSWORD_NAME:-API_PASSWORD}" >&2
       ;;
   esac
 }
@@ -234,12 +236,13 @@ warn_weak_api_password() {
 warn_weak_admin_password() {
   _wwp_admin=$(nut_stored_word "$ADMIN_PASSWORD")
   if [ "${#_wwp_admin}" -lt "$PASSWORD_MIN_LENGTH" ]; then
-    printf 'level=warn msg="ADMIN_PASSWORD is weak (<%d chars). It guards upsd set/FSD actions; use a longer value or unset it to auto-generate a strong one."\n' \
-      "$PASSWORD_MIN_LENGTH" >&2
+    printf 'level=warn msg="%s is weak (<%d chars). It guards upsd set/FSD actions; use a longer value or unset it to auto-generate a strong one."\n' \
+      "${ADMIN_PASSWORD_NAME:-ADMIN_PASSWORD}" "$PASSWORD_MIN_LENGTH" >&2
   fi
   case "$ADMIN_PASSWORD" in
     *[[:space:]]*)
-      printf 'level=warn msg="ADMIN_PASSWORD contains whitespace; the bundled NUT clients send PASSWORD unquoted, so a client that does not quote it will fail to authenticate" var=ADMIN_PASSWORD\n' >&2
+      printf 'level=warn msg="%s contains whitespace; the bundled NUT clients send PASSWORD unquoted, so a client that does not quote it will fail to authenticate" var=%s\n' \
+        "${ADMIN_PASSWORD_NAME:-ADMIN_PASSWORD}" "${ADMIN_PASSWORD_NAME:-ADMIN_PASSWORD}" >&2
       ;;
   esac
 }

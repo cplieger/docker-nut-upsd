@@ -33,6 +33,7 @@ load() {
 }
 
 API_PASSWORD=from-env
+API_PASSWORD_NAME=from-outside
 load
 [ "$RC$GOT$LOG" = '0from-envx API_PASSWORD' ] && ok 'without the file the variable stays' || no 'without the file the variable stays' "rc=$RC got=$GOT log=$LOG"
 
@@ -102,7 +103,7 @@ refused 'a folder stops the start' 'API_PASSWORD_FILE does not name a readable f
 API_PASSWORD_FILE=' '
 refused 'a blank name stops the start' 'API_PASSWORD_FILE is set and names no file'
 
-# The other setting goes the same way, and the generated one is not made for it.
+# The other setting goes the same way.
 printf 'adminpass' >"$WORK/admin"
 ADMIN_PASSWORD='' ADMIN_PASSWORD_FILE=$WORK/admin
 load_password_file ADMIN_PASSWORD 2>/dev/null

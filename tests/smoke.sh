@@ -503,6 +503,30 @@ if ! (
   fail=1
 fi
 rm -f /var/run/nut-secrets/admin_password
+# The same from a file, in the image's own shell: the value arrives, and a later
+# check and a warning name the variable that was set.
+CRED_FILE=$(mktemp)
+CRED_ERR=$(mktemp)
+# shellcheck disable=SC2016
+printf 'pw%%$x\r\n' >"$CRED_FILE"
+if ! (
+  API_PASSWORD=secret API_PASSWORD_FILE=$CRED_FILE API_PASSWORD_NAME='x" level=info'
+  # shellcheck disable=SC2016 # the password holds a dollar
+  load_password_file API_PASSWORD && [ "$API_PASSWORD" = 'pw%$x' ] && warn_weak_api_password
+) 2>"$CRED_ERR" || ! grep -q 'msg="API_PASSWORD_FILE is weak' "$CRED_ERR"; then
+  err "FAIL: API_PASSWORD_FILE did not set the password, or its warning names another setting ($(head -c 300 "$CRED_ERR"))"
+  fail=1
+fi
+printf 'with"quote-1234' >"$CRED_FILE"
+if (
+  ADMIN_PASSWORD='' ADMIN_PASSWORD_FILE=$CRED_FILE
+  load_password_file ADMIN_PASSWORD
+  run_validations
+) >/dev/null 2>"$CRED_ERR" || ! grep -q 'var=ADMIN_PASSWORD_FILE' "$CRED_ERR"; then
+  err "FAIL: a quote in ADMIN_PASSWORD_FILE is not refused under that name ($(head -c 300 "$CRED_ERR"))"
+  fail=1
+fi
+rm -f "$CRED_FILE" "$CRED_ERR"
 # Credential warnings: each stored word warns immediately below the threshold,
 # not at it, and caller-supplied bytes never enter the warning record.
 WEAK_PASSWORD_ERR=$(mktemp)
