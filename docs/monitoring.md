@@ -6,7 +6,7 @@ docker-nut-upsd serves a Prometheus metrics page for the UPS and its shutdown pa
 
 | You run | You get | You set up |
 | --- | --- | --- |
-| Prometheus, Mimir or VictoriaMetrics, with Alertmanager | the UPS state alerts and `NutUpsdDown` from the metrics, and the [dashboard](#dashboard) of charge, runtime and load | publish port 9199, list the name your scraper uses in `ALLOWED_HOSTS`, scrape it as job `nut-upsd`, load [`alerts/promql.yaml`](../alerts/promql.yaml) |
+| Prometheus, Mimir or VictoriaMetrics, with Alertmanager | the UPS state alerts and `NutUpsdDown` from the metrics, and the [dashboard](#dashboard) of charge, runtime and load | reach port 9199, list the host name your scraper uses in `ALLOWED_HOSTS`, scrape it as job `nut-upsd`, load [`alerts/promql.yaml`](../alerts/promql.yaml) |
 | Prometheus and Loki, with Alertmanager | the alerts above, plus the event alerts no metric can carry: a forced shutdown, a failed poweroff, an error line | the row above, plus the `nut-upsd-events` group of [`alerts/logql.yaml`](../alerts/logql.yaml) |
 | Loki and Alertmanager, no metric store | every alert except `NutUpsdDown`, from the log | both groups of `alerts/logql.yaml` |
 | Grafana-managed alerting only | the same rules, imported into Grafana | a Prometheus or Loki data source, then the rules above |
@@ -16,7 +16,7 @@ With no monitoring stack, consider Home Assistant's [NUT integration](https://ww
 
 ## Metrics
 
-The image runs a small exporter that serves `GET /metrics` on `METRICS_PORT`, `9199` by default, and `METRICS_PORT=0` starts no exporter. It listens on `METRICS_ADDRESS`, which defaults to the value of `API_ADDRESS`. The compose example does not publish the port, so add `- "9199:9199"` under `ports:` for a scraper on another machine. A scraper that calls it by a name needs that name in [`ALLOWED_HOSTS`](configuration.md#the-metrics-port). The page has no login and shows the same UPS state port 3493 gives anyone, so publish it only to your monitoring network.
+The image runs a small exporter that serves `GET /metrics` on `METRICS_PORT`, `9199` by default, and `METRICS_PORT=0` starts no exporter. It listens on `METRICS_ADDRESS`, which defaults to the value of `API_ADDRESS`. The compose example does not publish the port, so add `- "9199:9199"` under `ports:` for a scraper on another machine. A scraper that calls it by a name other than `localhost` needs that name in [`ALLOWED_HOSTS`](configuration.md#the-metrics-port). The page has no login and shows the same UPS state port 3493 gives anyone, so publish it only to your monitoring network.
 
 The exporter asks `upsd` for the UPS's variables at each scrape, with a 3-second bound. It also reads the state the image's own processes record, which covers the comms watchdog's driver restarts, the `upsmon` parent and the D-Bus poweroff check.
 

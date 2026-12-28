@@ -109,7 +109,7 @@ NUT starts the shutdown when the UPS is on battery and its low-battery flag is s
 
 ## The metrics port
 
-To scrape the exporter from another container or machine, publish `METRICS_PORT`. If the scraper calls it by a name, list that name in `ALLOWED_HOSTS`:
+A scraper in the same Docker network reaches the exporter at `nut-upsd:9199`. For one on another machine, publish the port. List each name a scraper calls the exporter by in `ALLOWED_HOSTS`:
 
 ```yaml
 services:
@@ -117,10 +117,10 @@ services:
     environment:
       ALLOWED_HOSTS: "nut-upsd"
     ports:
-      - "9199:9199"
+      - "9199:9199"  # only for a scraper on another machine
 ```
 
-The port answers a request that calls it by an IP address or `localhost`. A name in the URL, such as `nut-upsd` in `http://nut-upsd:9199/metrics`, has to be listed. Any other name gets `403` with the code `host_not_allowed`, and the log shows `httpserver: host not allowed` at WARN with that `host`. This keeps a web page in your browser from reading the port through a name of its own.
+The port answers a request that calls it by an IP address or `localhost`. A name in the URL, such as `nut-upsd` in `http://nut-upsd:9199/metrics`, has to be listed. Any other name gets `403` with the code `host_not_allowed`, and the log shows `httpserver: host not allowed` at WARN with the `host` the exporter received, which a proxy in front can have changed. This keeps a web page in your browser from reading the port through a name of its own.
 
 Each entry is a host name or IP address, with an optional port. Any other entry is dropped, such as `http://nut-upsd`, `10.0.0.0/8` or `*.lan`. The start log shows `httpserver: dropped the ops host entries no Host can match` with the entry's position, counted from 1, never its text. The other entries still apply.
 
