@@ -261,6 +261,7 @@ func TestAllowedHosts(t *testing.T) {
 	addr := startExporterUntil(t, t.Context(), upsd.ln.Addr().String(), &leadState{}, &logs)
 	for host, want := range map[string]int{
 		"nut-upsd:9199":    http.StatusOK,
+		"other.example":    http.StatusOK,
 		"192.0.2.10:9199":  http.StatusOK,
 		"attacker.example": http.StatusForbidden,
 	} {
