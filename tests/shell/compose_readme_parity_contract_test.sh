@@ -5,7 +5,7 @@
 # compose contract tests read compose.yaml alone
 # (alert_container_selector_contract_test.sh holds every rule's
 # {container="..."} selector to it, compose_port_contract_test.sh ties its one
-# numeric mapping to entrypoint.sh's API_PORT default,
+# numeric mapping to the program's API_PORT default,
 # compose_usb_hotplug_contract_test.sh counts the live bind and the cgroup
 # rule). So a compose.yaml-only edit leaves the suite green while the README's
 # Quick start -- the copy a reader is likeliest to paste -- creates a

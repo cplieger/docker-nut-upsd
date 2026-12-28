@@ -168,25 +168,26 @@ EOF
 
 COPY LICENSE NOTICE /out/usr/share/licenses/nut-upsd/
 
-# nut-exporter, the in-image metrics exporter (the root Go module).
-FROM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS exporter-builder
+# nut-upsd, the program that leads NUT and serves its metrics.
+FROM golang:1.27-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS program
 ENV GOTOOLCHAIN=auto
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY *.go ./
+COPY internal/ internal/
 ARG NUT_VERSION
 # The release pipeline passes the channel tag; a local build reports dev.
 ARG BUILD_VERSION=dev
 RUN --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${BUILD_VERSION} -X main.nutVersion=${NUT_VERSION#v}" -o /nut-exporter .
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=${BUILD_VERSION} -X main.nutVersion=${NUT_VERSION#v}" -o /nut-upsd .
 COPY LICENSE NOTICE ./
 COPY scripts/collect-licenses.sh scripts/
 RUN sh scripts/collect-licenses.sh --name nut-upsd .
 
 FROM builder AS source-checks
 SHELL ["/bin/ash", "-eo", "pipefail", "-c"]
-COPY validate.sh entrypoint.sh generate-config.sh /tmp/source-checks/
+COPY internal/settings/settings.go internal/nutconf/nutconf.go /tmp/source-checks/
 RUN <<'CHECKS'
 set -eu
 
@@ -206,19 +207,18 @@ make_list() {
 }
 
 source_usb=$(make_list USB_LIBUSB_DRIVERLIST)
-local_usb=$(sed -n '/^[[:space:]]*usbhid-ups[[:space:]]*|/{s/^[[:space:]]*//;s/)[[:space:]]*$//;p;q;}' /tmp/source-checks/validate.sh \
-  | tr '|' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;/^$/d' | sort)
+local_usb=$(sed -n 's/^[[:space:]]*case \("usbhid-ups".*\):$/\1/p' /tmp/source-checks/settings.go \
+  | tr ',' '\n' | tr -d '" ' | sort)
 [ "$source_usb" = "$local_usb" ] || {
-  printf '%s\n' 'source check failed: validate.sh USB driver census differs from drivers/Makefile.am USB_LIBUSB_DRIVERLIST' >&2
+  printf '%s\n' 'source check failed: the USB drivers in settings.go differ from drivers/Makefile.am USB_LIBUSB_DRIVERLIST' >&2
   exit 1
 }
 
 source_snmp=$(make_list SNMP_DRIVERLIST)
-local_snmp=$(sed -n '/^[[:space:]]*snmp-ups[[:space:]]*|/{s/^[[:space:]]*//;s/)[[:space:]]*$//;p;q;}' /tmp/source-checks/validate.sh \
-  | tr '|' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//;/^$/d' \
-  | grep -v '^apcupsd-ups$' | sort)
+local_snmp=$(sed -n 's/^[[:space:]]*case \("snmp-ups".*\):$/\1/p' /tmp/source-checks/settings.go \
+  | tr ',' '\n' | tr -d '" ' | grep -v '^apcupsd-ups$' | sort)
 [ "$source_snmp" = "$local_snmp" ] || {
-  printf '%s\n' 'source check failed: validate.sh SNMP driver census differs from drivers/Makefile.am SNMP_DRIVERLIST' >&2
+  printf '%s\n' 'source check failed: the SNMP drivers in settings.go differ from drivers/Makefile.am SNMP_DRIVERLIST' >&2
   exit 1
 }
 
@@ -244,12 +244,11 @@ for spec in \
   HOSTSYNC:hostsync \
   NOCOMMWARNTIME:nocommwarntime \
   RBWARNTIME:rbwarntime; do
-  shell_var=${spec%%:*}
+  setting=${spec%%:*}
   source_var=${spec#*:}
   source_value=$(source_default "$source_var")
-  expected=$(printf ": \"\${%s:=%s}\"" "$shell_var" "$source_value")
-  grep -Fqx "$expected" /tmp/source-checks/entrypoint.sh || {
-    printf 'source check failed: entrypoint.sh %s default differs from clients/upsmon.c %s\n' "$shell_var" "$source_var" >&2
+  grep -Fq "r.whole(\"$setting\", $source_value," /tmp/source-checks/settings.go || {
+    printf 'source check failed: the default of %s in settings.go differs from clients/upsmon.c %s\n' "$setting" "$source_var" >&2
     exit 1
   }
 done
@@ -261,14 +260,16 @@ for spec in \
   directive=${spec%%:*}
   source_var=${spec#*:}
   source_value=$(source_default "$source_var")
-  grep -Fqx "$directive $source_value" /tmp/source-checks/generate-config.sh || {
-    printf 'source check failed: generate-config.sh %s pin differs from clients/upsmon.c %s; re-read the deliberate pin checklist in CONTRIBUTING.md\n' "$directive" "$source_var" >&2
+  grep -Fq "{\"$directive\", $source_value}" /tmp/source-checks/nutconf.go || {
+    printf 'source check failed: %s in nutconf.go differs from clients/upsmon.c %s; re-read the deliberate pin checklist in CONTRIBUTING.md\n' "$directive" "$source_var" >&2
     exit 1
   }
 done
 
-grep -Fq 'retrying harder' drivers/upsdrvctl.c || {
-  printf '%s\n' 'source check failed: drivers/upsdrvctl.c SIGKILL-escalation phrase changed; lifecycle.sh restart_ups_driver would stop reporting a wedged driver stop as anything but a clean one' >&2
+# For one name upsdrvctl replaces itself with the driver, so the program's child
+# is the driver itself.
+grep -Fq 'if (nut_foreground_passthrough > 0 && upscount == 1) {' drivers/upsdrvctl.c || {
+  printf '%s\n' 'source check failed: upsdrvctl no longer runs a single foreground driver in its own place; the watchdog would stop upsdrvctl and not the driver' >&2
   exit 1
 }
 
@@ -286,7 +287,6 @@ RUN echo "OS package refresh: ${PKG_REFRESH}" \
     && apk add --no-cache \
         dbus \
         libusb \
-        openssl \
         # util-linux-misc provides `wall`: the shipped upsmon popen()s it in
         # doshutdown() and for every notify type keeping NUT's default WALL bit, so
         # without it /bin/sh writes `wall: not found` onto upsmon's stderr mid-outage.
@@ -312,22 +312,18 @@ COPY --from=builder /out/usr/bin/upsc /usr/bin/
 COPY --from=builder /out/usr/lib/nut/ /usr/lib/nut/
 COPY --from=builder /out/usr/share/cmdvartab /usr/share/cmdvartab
 COPY --from=builder /out/usr/share/licenses /usr/share/licenses
-COPY --from=exporter-builder /out/usr/share/licenses /usr/share/licenses
-COPY --chmod=755 --from=exporter-builder /nut-exporter /usr/local/bin/nut-exporter
+COPY --from=program /out/usr/share/licenses /usr/share/licenses
+COPY --chmod=755 --from=program /nut-upsd /usr/local/bin/nut-upsd
+# upsmon calls the program by these names, and an operator's own upsmon.conf can.
+RUN for name in nut-notify.sh nut-shutdown.sh nut-shutdown-noop.sh; do ln -s nut-upsd /usr/local/bin/$name; done
 # Placed where Syft's *.cdx.json cataloger inventories it.
 COPY --from=builder /out/nut-upsd.cdx.json /usr/share/sbom/nut-upsd.cdx.json
 
-# NUT_DEBUG_SYSLOG=stderr keeps upsd and the UPS driver logging to stderr after
-# they daemonize. Without it NUT's background() clears the stderr log bit and
-# reopens fd 2 on /dev/null, so those two write to syslog(3) alone -- and this
-# image runs no syslog daemon while a container has no /dev/log, so musl drops
-# the datagrams. "Data for UPS [x] is stale - check driver" is one of them.
+# NUT_DEBUG_SYSLOG=stderr keeps NUT's words on stderr. Without it they go to
+# syslog, which this image does not run.
 # https://github.com/networkupstools/nut/blob/v2.8.5/docs/man/nut.conf.txt
 ENV NUT_QUIET_INIT_UPSNOTIFY=true \
     NUT_DEBUG_SYSLOG=stderr
-COPY --chmod=755 entrypoint.sh validate.sh generate-config.sh lifecycle.sh \
-     secrets.sh nut-notify.sh nut-shutdown.sh nut-shutdown-noop.sh \
-     /usr/local/bin/
 EXPOSE 3493 9199
 
 # Reads a copy of runtime's package database, so the tools installed here are
@@ -357,22 +353,8 @@ COPY --from=apk-licenses /out/usr/share/licenses/ /usr/share/licenses/
 
 # No USER: root is required at container init (see .trivyignore).
 
-# Probe upsd where it listens (upsd_probe_host, lifecycle.sh); upsc's stderr is
-# kept because it separates "Data stale", "Connection refused" and a timeout in
-# the health log. Canonicalize FIRST, default SECOND: dockerd execs this probe
-# with the RAW env, dodging the := defaults (entrypoint.sh's canonicalize note).
-# --start-period must cover entrypoint.sh's two start_nut_daemon bounds and
-# lifecycle.sh's PIDFILE_POLL_INTERVAL x PIDFILE_POLL_MAX; the
-# tests/shell/entrypoint_supervision_test.sh assertion keeps deliberate slack.
-
-# DL3025: this probe sources lifecycle.sh and expands three env vars, which
-# exec form cannot do; this image wraps NUT with a shell entrypoint, so it can
-# never become shell-less.
-# hadolint ignore=DL3025
+# The start period covers the limits of the driver's and upsd's start
+# (internal/lead).
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 --start-period=135s \
-    CMD . /usr/local/bin/lifecycle.sh; \
-        UPS_NAME=$(printf '%s' "${UPS_NAME:-}"); : "${UPS_NAME:=ups}"; \
-        API_PORT=$(printf '%s' "${API_PORT:-}"); : "${API_PORT:=3493}"; \
-        API_ADDRESS=$(printf '%s' "${API_ADDRESS:-}"); : "${API_ADDRESS:=0.0.0.0}"; \
-        comms_fresh
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+    CMD ["nut-upsd", "health"]
+ENTRYPOINT ["nut-upsd"]

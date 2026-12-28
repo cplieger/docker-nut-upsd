@@ -82,6 +82,17 @@ func TestOwnCertificateIsKeptAndRenewed(t *testing.T) {
 	}
 }
 
+func TestPublicHasNoKey(t *testing.T) {
+	data, err := selfSigned(time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	certs, key := blocks(Public(data))
+	if len(certs) != 1 || key != nil || bytes.Contains(Public(data), []byte("PRIVATE")) {
+		t.Errorf("%d certificates and key %v, want one and none", len(certs), key != nil)
+	}
+}
+
 func TestMountedCertificateWins(t *testing.T) {
 	var log bytes.Buffer
 	c := certificate(t, &log)

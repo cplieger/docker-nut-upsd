@@ -200,6 +200,15 @@ func endsSoon(data []byte, now time.Time) bool {
 	return false
 }
 
+// Public is data without the private key.
+func Public(data []byte) (out []byte) {
+	certs, _ := blocks(data)
+	for _, b := range certs {
+		out = append(out, pem.EncodeToMemory(b)...)
+	}
+	return out
+}
+
 // fingerprint is the first certificate's SHA-256, as openssl writes it.
 func fingerprint(data []byte) string {
 	certs, _ := blocks(data)

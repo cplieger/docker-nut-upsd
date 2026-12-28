@@ -8,7 +8,7 @@ set -u
 . "$(dirname -- "$0")/lib.sh"
 
 ALERTS="${ALERTS:-$REPO_ROOT/alerts/logql.yaml}"
-ENTRYPOINT_FILE="${ENTRYPOINT_FILE:-$REPO_ROOT/entrypoint.sh}"
+SETTINGS="${SETTINGS:-$REPO_ROOT/internal/settings/settings.go}"
 
 rule_window_seconds() {
   local alert=$1 raw number unit factor
@@ -47,7 +47,7 @@ rule_text() {
 
 default_seconds() {
   local var=$1 value
-  value=$(sed -n 's/^: "${'"$var"':=\([0-9][0-9]*\)}"$/\1/p' "$ENTRYPOINT_FILE")
+  value=$(sed -n 's/.*r\.[a-z]*("'"$var"'", \([0-9][0-9]*\),.*/\1/p' "$SETTINGS")
   if [ -z "$value" ]; then
     printf 'harness error: no numeric default found for %s\n' "$var" >&2
     exit 1
@@ -83,27 +83,8 @@ check_published_default NutUpsdCommsLost NOCOMMWARNTIME
 check_published_default NutUpsdHardwareFault RBWARNTIME
 check_published_default NutUpsdPowerOffPathBroken DBUS_PROBE_INTERVAL
 
-ENTRYPOINT="$REPO_ROOT/generate-config.sh"
-new_workdir >/dev/null
-load_function _emit_upsmon_conf
-
-generated_upsmon=$(
-  UPS_NAME=ups
-  API_PORT=3493
-  _mon_user=local_upsmon
-  _mon_password=secret
-  SHUTDOWN_CMD=/usr/local/bin/nut-shutdown-noop.sh
-  POWERDOWNFLAG_FILE=/var/run/nut-secrets/killpower
-  POLLFREQ=5
-  POLLFREQALERT=5
-  DEADTIME=15
-  FINALDELAY=5
-  HOSTSYNC=15
-  NOCOMMWARNTIME=300
-  RBWARNTIME=43200
-  upsd_probe_host() { printf '127.0.0.1\n'; }
-  _emit_upsmon_conf
-)
+# What the program writes for the default settings (internal/nutconf's own test).
+generated_upsmon=$(cat "$REPO_ROOT/internal/nutconf/testdata/defaults/upsmon.conf")
 
 protection_claim=$(rule_text NutUpsdProtectionDegraded)
 if [ -z "$protection_claim" ]; then

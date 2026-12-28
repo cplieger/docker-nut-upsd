@@ -2,7 +2,7 @@
 # The shipped compose example's published port against the image's own API_PORT.
 #
 # WHY THIS IS A CONTRACT: the example sets no API_PORT, so its "3493:3493"
-# mapping is a second, silent copy of the entrypoint's default -- the port upsd
+# mapping is a second, silent copy of the program's default -- the port upsd
 # is actually told to listen on. Move the default and the example publishes a
 # host port with nothing behind it: the container still starts, still reports
 # healthy on its own loopback probe, and every networked NUT client of anyone
@@ -18,7 +18,7 @@ set -u
 . "$(dirname -- "$0")/lib.sh"
 
 compose="$REPO_ROOT/compose.yaml"
-entrypoint="$REPO_ROOT/entrypoint.sh"
+settings="$REPO_ROOT/internal/settings/settings.go"
 
 mapping=$(grep -E '^[[:space:]]*-[[:space:]]*"[0-9]+:[0-9]+"[[:space:]]*$' "$compose" | tr -d ' "-')
 if [ "$(printf '%s\n' "$mapping" | grep -c .)" -ne 1 ]; then
@@ -27,11 +27,9 @@ if [ "$(printf '%s\n' "$mapping" | grep -c .)" -ne 1 ]; then
 fi
 container_port=${mapping#*:}
 
-# The sed program matches the literal parameter expansion in entrypoint.sh.
-# shellcheck disable=SC2016
-default_port=$(sed -n 's/^: "${API_PORT:=\([0-9][0-9]*\)}"$/\1/p' "$entrypoint")
+default_port=$(sed -n 's/.*r\.whole("API_PORT", \([0-9][0-9]*\),.*/\1/p' "$settings" | head -n 1)
 if [ -z "$default_port" ]; then
-  printf 'harness error: no numeric API_PORT default found in entrypoint.sh\n' >&2
+  printf 'harness error: no numeric API_PORT default found in internal/settings/settings.go\n' >&2
   exit 1
 fi
 
@@ -40,7 +38,7 @@ if [ "$container_port" = "$default_port" ] && [ "$explicit" -eq 0 ]; then
   ok "compose publishes the image's own API_PORT default ($default_port) and sets no API_PORT of its own"
 else
   no 'compose/API_PORT contract' \
-    "compose container port=$container_port; entrypoint API_PORT default=$default_port; explicit API_PORT rows=$explicit"
+    "compose container port=$container_port; program's API_PORT default=$default_port; explicit API_PORT rows=$explicit"
 fi
 
 report

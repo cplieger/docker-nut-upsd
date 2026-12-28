@@ -25,37 +25,9 @@ case "$PREFIX_PATTERN|$EXCLUSION" in
     ;;
 esac
 
-exclusion_owners=$(grep -oHF -- "$EXCLUSION" "$SHELL_ROOT"/*.sh || true)
-expected_exclusion_owner="$SHELL_ROOT/nut-notify.sh:$EXCLUSION"
-if [ "$exclusion_owners" = "$expected_exclusion_owner" ]; then
-  ok 'only nut-notify owns the NutUpsdContainerError event-exclusion literal'
-else
-  no 'NutUpsdContainerError event-exclusion owner' \
-    "expected exactly one hit in nut-notify.sh, got: $exclusion_owners"
-fi
-
-PREFIX=${PREFIX_PATTERN#^}
-bad=""
-seen=0
-while IFS= read -r record; do
-  source_line=${record#*:*:}
-  format=${source_line#*printf \'}
-  format=${format%%\'*}
-  seen=$((seen + 1))
-  case "$format" in
-    "$PREFIX"*) ;;
-    *) bad="$bad ${record%%:*}:${record#*:}" ;;
-  esac
-done < <(grep -nHE "printf '[^']*level=error" "$SHELL_ROOT"/*.sh)
-
-if [ "$seen" -gt 0 ] && [ -z "$bad" ]; then
-  ok "every literal structured error format opens with the prefix NutUpsdContainerError reads from alerts/logql.yaml"
-else
-  no 'NutUpsdContainerError anchored prefix' "checked=$seen formats; nonmatching:$bad"
-fi
-
-notify_line=$(NOTIFYTYPE=FSD UPSNAME=ups sh "$REPO_ROOT/nut-notify.sh" 'forced shutdown' 2>&1)
-container_line=$(SHUTDOWN_ON_BATTERY_CRITICAL=false sh "$REPO_ROOT/nut-shutdown-noop.sh" 2>&1)
+# The forms notify.go and main.go write; their own tests pin them.
+notify_line='level=error msg="UPS event" event="FSD" ups="ups" detail="forced shutdown"'
+container_line='level=error msg="UPS forced shutdown (FSD) triggered; host will NOT be powered off" shutdown_on_battery_critical=false'
 if printf '%s\n' "$notify_line" | grep -Eq -- "$PREFIX_PATTERN" \
   && printf '%s\n' "$notify_line" | grep -Fq -- "$EXCLUSION" \
   && printf '%s\n' "$container_line" | grep -Eq -- "$PREFIX_PATTERN" \

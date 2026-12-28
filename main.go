@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -15,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/cplieger/docker-nut-upsd/internal/host"
+	"github.com/cplieger/docker-nut-upsd/internal/secret"
 	"github.com/cplieger/docker-nut-upsd/internal/settings"
 	"github.com/cplieger/docker-nut-upsd/internal/upsd"
 )
@@ -69,10 +71,12 @@ func run(name string, args []string) int {
 	switch args[0] {
 	case "health":
 		return healthy(ctx, os.Stdout)
+	case "certificate":
+		return certificateOut(os.Stdout, log)
 	case "exporter":
 		return exporterMain(ctx, args[1:], log)
 	}
-	log.Error("unknown command", "known", "health, or none to start")
+	log.Error("unknown command", "known", "health, certificate, or none to start")
 	return 2
 }
 
@@ -87,6 +91,27 @@ func healthy(ctx context.Context, out io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// certificateOut writes the certificate upsd serves, without its key, for the
+// clients that check it.
+func certificateOut(out io.Writer, log *slog.Logger) int {
+	for _, file := range []string{configDir + "/upsd-mounted.pem", configDir + "/upsd-selfsigned.pem"} {
+		data, err := os.ReadFile(file)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err == nil {
+			_, err = out.Write(secret.Public(data))
+		}
+		if err != nil {
+			log.Error("the certificate cannot be written", "err", err.Error())
+			return 1
+		}
+		return 0
+	}
+	log.Error("there is no certificate. API_TLS is off, or the container has not started yet")
+	return 1
 }
 
 // newLogger writes logfmt records that open with level=, so a rule anchored at
