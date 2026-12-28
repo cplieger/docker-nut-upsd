@@ -95,7 +95,7 @@ func (l *Lead) watchPowerOffPath(ctx context.Context) {
 			return
 		}
 		works := err == nil
-		l.change(func(s *State) { s.PowerOffPath = &works })
+		l.change(func(s *State) { s.PowerOffPath, s.PowerOffAsked = &works, time.Now() })
 		switch {
 		case works && !broken.IsZero():
 			l.Log.Info("D-Bus poweroff path recovered", "broken_for", int(time.Since(broken).Seconds()))

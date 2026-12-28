@@ -50,10 +50,13 @@ type System interface {
 // State is what the metrics tell about this program.
 type State struct {
 	DriverRestarts int
-	Upsmon         bool
-	// PowerOffPath is nil until the host was asked.
-	PowerOffPath *bool
-	Stopping     bool
+	// Upsmon says whether upsmon runs, nil before its start.
+	Upsmon *bool
+	// PowerOffPath is the host's last answer, given at PowerOffAsked, nil before
+	// the first one.
+	PowerOffPath  *bool
+	PowerOffAsked time.Time
+	Stopping      bool
 }
 
 // Lead runs NUT once.
@@ -123,7 +126,7 @@ func (l *Lead) Run(ctx context.Context) int {
 		l.Log.Error("upsmon cannot start", "err", err.Error())
 		return 1
 	}
-	l.change(func(s *State) { s.Upsmon = true })
+	l.change(func(s *State) { s.Upsmon = new(true) })
 	l.Log.Info("NUT runs", "ups", l.Settings.UPSName)
 
 	if l.Settings.CommsWatchdog && l.Settings.CommsCheck > 0 {
@@ -155,7 +158,7 @@ func (l *Lead) watch(ctx context.Context, exporter *Process, upsmon Process) int
 			l.Log.Info("told to stop")
 			return 0
 		case <-upsmon.Done():
-			l.change(func(s *State) { s.Upsmon = false })
+			l.change(func(s *State) { s.Upsmon = new(false) })
 			code := upsmon.Code()
 			if code == 0 {
 				// Only an executed SHUTDOWNCMD ends upsmon's parent with 0.

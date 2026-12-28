@@ -1,4 +1,4 @@
-package main
+package upsd
 
 import (
 	"bufio"
@@ -10,9 +10,9 @@ import (
 	"time"
 )
 
-// errUPSData is a well-formed upsd ERR reply (errReply), such as DATA-STALE
+// ErrNoData is a well-formed upsd ERR reply (errReply), such as DATA-STALE
 // or DRIVER-NOT-CONNECTED: the server is up and the UPS data is not usable.
-var errUPSData = errors.New("upsd has no usable data for the UPS")
+var ErrNoData = errors.New("upsd has no usable data for the UPS")
 
 const (
 	upsdTimeout = 3 * time.Second
@@ -21,40 +21,40 @@ const (
 	maxLineLen  = 4096
 )
 
-// upsdClient reads one UPS's variables from upsd over the NUT network
+// Client reads one UPS's variables from upsd over the NUT network
 // protocol (RFC 9271), one connection per read.
-type upsdClient struct {
-	addr string
-	ups  string
+type Client struct {
+	Addr string
+	UPS  string
 }
 
-// listVars returns every variable upsd holds for the UPS. It wraps errUPSData
+// Vars returns every variable upsd holds for the UPS. It wraps ErrNoData
 // when upsd answered with an ERR reply; any other error means upsd did not
 // answer the protocol.
-func (c upsdClient) listVars(ctx context.Context) (map[string]string, error) {
+func (c Client) Vars(ctx context.Context) (map[string]string, error) {
 	var vars map[string]string
-	err := c.exchange(ctx, "LIST VAR "+c.ups, func(r *bufio.Reader) (err error) {
-		vars, err = readVarList(r, c.ups)
+	err := c.exchange(ctx, "LIST VAR "+c.UPS, func(r *bufio.Reader) (err error) {
+		vars, err = readVarList(r, c.UPS)
 		return err
 	})
 	return vars, err
 }
 
-// probeStatus asks upsd for ups.status alone, so the answer is one line
-// whatever the UPS's inventory. Its error is listVars's.
-func (c upsdClient) probeStatus(ctx context.Context) error {
-	return c.exchange(ctx, "GET VAR "+c.ups+" ups.status", func(r *bufio.Reader) error {
-		return readVar(r, c.ups, "ups.status")
+// Status asks upsd for ups.status alone, so the answer is one line
+// whatever the UPS's inventory. Its error is Vars's.
+func (c Client) Status(ctx context.Context) error {
+	return c.exchange(ctx, "GET VAR "+c.UPS+" ups.status", func(r *bufio.Reader) error {
+		return readVar(r, c.UPS, "ups.status")
 	})
 }
 
 // exchange sends one command on a fresh connection, reads its answer with
 // read, and logs out after a well-formed one.
-func (c upsdClient) exchange(ctx context.Context, cmd string, read func(*bufio.Reader) error) error {
+func (c Client) exchange(ctx context.Context, cmd string, read func(*bufio.Reader) error) error {
 	ctx, cancel := context.WithTimeout(ctx, upsdTimeout)
 	defer cancel()
 	var d net.Dialer
-	conn, err := d.DialContext(ctx, "tcp", c.addr)
+	conn, err := d.DialContext(ctx, "tcp", c.Addr)
 	if err != nil {
 		return fmt.Errorf("connect to upsd: %w", err)
 	}
@@ -66,7 +66,7 @@ func (c upsdClient) exchange(ctx context.Context, cmd string, read func(*bufio.R
 		return fmt.Errorf("send to upsd: %w", err)
 	}
 	err = read(bufio.NewReaderSize(conn, maxLineLen))
-	if err == nil || errors.Is(err, errUPSData) {
+	if err == nil || errors.Is(err, ErrNoData) {
 		_, _ = fmt.Fprint(conn, "LOGOUT\n")
 	}
 	return err
@@ -74,7 +74,7 @@ func (c upsdClient) exchange(ctx context.Context, cmd string, read func(*bufio.R
 
 // errReply reads line as an error reply, RFC 9271 section 4.3.2: ERR
 // <error-name> [<extra>], the name one word of A-Z and hyphen. It wraps
-// errUPSData for a well-formed one; isErr is false for a line that is not ERR.
+// ErrNoData for a well-formed one; isErr is false for a line that is not ERR.
 func errReply(line string) (isErr bool, err error) {
 	rest, isErr := strings.CutPrefix(line, "ERR ")
 	if !isErr {
@@ -84,7 +84,7 @@ func errReply(line string) (isErr bool, err error) {
 	if name == "" || strings.Trim(name, "ABCDEFGHIJKLMNOPQRSTUVWXYZ-") != "" {
 		return true, fmt.Errorf("malformed upsd ERR reply %q", line)
 	}
-	return true, fmt.Errorf("%w: %s", errUPSData, name)
+	return true, fmt.Errorf("%w: %s", ErrNoData, name)
 }
 
 // readVar parses the answer to GET VAR <ups> <name>, RFC 9271: one VAR line

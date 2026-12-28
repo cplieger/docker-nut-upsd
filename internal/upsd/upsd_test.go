@@ -1,4 +1,4 @@
-package main
+package upsd
 
 import (
 	"bufio"
@@ -38,8 +38,8 @@ func TestReadVarList(t *testing.T) {
 			if (err != nil) != c.fails {
 				t.Fatalf("err = %v, want failure %v", err, c.fails)
 			}
-			if errors.Is(err, errUPSData) != c.upsData {
-				t.Errorf("err = %v, want errUPSData %v", err, c.upsData)
+			if errors.Is(err, ErrNoData) != c.upsData {
+				t.Errorf("err = %v, want ErrNoData %v", err, c.upsData)
 			}
 			if !c.fails && !maps.Equal(got, c.want) {
 				t.Errorf("vars = %q, want %q", got, c.want)

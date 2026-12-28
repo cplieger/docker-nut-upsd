@@ -181,7 +181,7 @@ func TestStartAndStopInOrder(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := begin(t, &machine{}, nil)
 		after(time.Minute)
-		if last := r.states[len(r.states)-1]; !last.Upsmon || last.Stopping {
+		if last := r.states[len(r.states)-1]; !*last.Upsmon || last.Stopping {
 			t.Errorf("state while it runs: %+v", last)
 		}
 		r.stop()
@@ -338,6 +338,10 @@ func TestSilentUpsdEndsTheContainer(t *testing.T) {
 			t.Fatal("ended before four misses in a row")
 		default:
 		}
+		after(2 * time.Second)
+		if len(r.code) == 0 {
+			t.Error("still running after four misses in a row")
+		}
 		r.ends(t, 1)
 	})
 }
@@ -351,7 +355,7 @@ func TestExporterIsStartedAgain(t *testing.T) {
 		if m.count("exporter") != 2 {
 			t.Errorf("%d starts, want 2", m.starts["exporter"])
 		}
-		if last := r.states[len(r.states)-1]; !last.Upsmon {
+		if last := r.states[len(r.states)-1]; !*last.Upsmon {
 			t.Errorf("the new exporter was told %+v, want the state of now", last)
 		}
 		r.stop()
@@ -393,6 +397,12 @@ func TestWatchdogRestartsAStaleDriver(t *testing.T) {
 		}
 		if last := r.states[len(r.states)-1]; last.DriverRestarts != 4 {
 			t.Errorf("state %+v, want 4 restarts", last)
+		}
+		r.log.Reset()
+		set(m, &m.stale, true)
+		after(106 * time.Second)
+		if log := r.log.String(); !strings.Contains(log, "level=WARN") || !strings.Contains(log, "attempt=1") {
+			t.Errorf("log:\n%s\nwant the next outage to begin with a first fast try", log)
 		}
 		r.stop()
 		r.ends(t, 0)
