@@ -11,7 +11,7 @@ import (
 const upsStatusStaleReason = "upsd has no fresh status for the UPS: the data is stale, the driver is not connected, or upsd did not answer."
 
 // upsStatusFresh is the question the image's HEALTHCHECK asks upsd through
-// comms_fresh in lifecycle.sh, `upsc <ups> ups.status` under a 3-second bound,
+// `nut-upsd health`, ups.status under a 3-second limit,
 // so /healthz and Docker health give one verdict. Change both together.
 type upsStatusFresh struct {
 	upsd upsd.Client

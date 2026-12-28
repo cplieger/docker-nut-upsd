@@ -202,3 +202,26 @@ func TestPowerOff(t *testing.T) {
 		})
 	}
 }
+
+func TestCanPowerOff(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	for said, want := range map[string]bool{
+		`echo '   string "yes"'`:                       true,
+		`echo '   string "no"'`:                        false,
+		`echo '   string "challenge"'`:                 false,
+		`echo 'Failed to open connection' >&2; exit 1`: false,
+	} {
+		script := "#!/bin/sh\ncase \"$*\" in *Manager.CanPowerOff) " + said + " ;; *) echo \"called with $*\"; exit 2 ;; esac\n"
+		if err := os.WriteFile(filepath.Join(dir, "dbus-send"), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		err := canPowerOff(t.Context())
+		if (err == nil) != want {
+			t.Errorf("%s: %v, want an error: %v", said, err, !want)
+		}
+		if err != nil && strings.Contains(err.Error(), "called with") {
+			t.Errorf("the call: %v", err)
+		}
+	}
+}

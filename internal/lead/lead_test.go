@@ -59,6 +59,7 @@ type machine struct {
 	silent    bool
 	powering  bool
 	powerOff  error
+	usb       error
 	noMonitor bool // upsmon does not hear its stop
 }
 
@@ -87,7 +88,7 @@ func (m *machine) StartUpsd() (Process, error)           { return m.start("upsd"
 func (m *machine) StartUpsmon() (Process, error)         { return m.start("upsmon") }
 func (m *machine) ExporterServes() bool                  { return m.up("exporter") }
 func (m *machine) DriverServes(n string) bool            { return m.up("driver " + n) }
-func (m *machine) ShareUSB() error                       { m.note("share usb"); return nil }
+func (m *machine) ShareUSB() error                       { m.note("share usb"); return m.usb }
 
 func (m *machine) UpsdAnswers(context.Context) bool  { return m.up("upsd") && !get(m, &m.silent) }
 func (m *machine) Fresh(context.Context) bool        { return m.up("upsd") && !get(m, &m.stale) }
@@ -424,6 +425,41 @@ func TestWatchdogStandsDownWhileTheHostPowersOff(t *testing.T) {
 			r.ends(t, 0)
 		})
 	}
+}
+
+// A power cut can begin while a driver that hangs is being ended.
+func TestWatchdogLeavesADriverEndedDuringAPowerOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := &machine{prepare: func(p *program) { p.stuck = p.name == "driver ups" }}
+		r := begin(t, m, map[string]string{"SHUTDOWN_ON_BATTERY_CRITICAL": "true"})
+		set(m, &m.stale, true)
+		after(107 * time.Second) // the driver was asked to end and does not
+		set(m, &m.powering, true)
+		after(time.Minute)
+		if got := m.count("driver ups"); got != 1 {
+			t.Errorf("%d driver starts during a poweroff, want the first alone", got)
+		}
+		r.stop()
+		r.ends(t, 0)
+	})
+}
+
+func TestWatchdogsLastFastTryIsAnError(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := &machine{usb: errors.New("no such device")}
+		r := begin(t, m, nil)
+		set(m, &m.stale, true)
+		after(330 * time.Second)
+		log := r.log.String()
+		if strings.Count(log, "level=ERROR") != 1 || !strings.Contains(log, "level=ERROR msg=\"comms watchdog still restarting driver after repeated attempts\" ups=ups attempt=3") {
+			t.Errorf("log:\n%s\nwant one error, for the third try", log)
+		}
+		if m.count("driver ups") != 4 || !strings.Contains(log, "no such device") {
+			t.Errorf("%d driver starts, want 4 although the USB bus cannot be shared; log:\n%s", m.count("driver ups"), log)
+		}
+		r.stop()
+		r.ends(t, 0)
+	})
 }
 
 func TestPowerOffPathIsAsked(t *testing.T) {

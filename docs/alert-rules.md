@@ -64,7 +64,7 @@ This is a state rule. `upsmon` repeats `NOCOMM` every `NOCOMMWARNTIME` seconds w
 
 ## NutUpsdCommsRepaired
 
-This is a transition rule. `lifecycle.sh` writes the record once per watchdog-repaired outage, when comms return, and only after at least one driver restart. So one record means the watchdog restarted the driver and comms came back. The rule alerts on the first repair rather than waiting for a second outage, because `stale_secs` and `restarts` already carry the whole outage. A recovery with `COMMS_WATCHDOG=false`, or one the UPS made without a driver restart, writes no record and is outside this rule.
+This is a transition rule. The watchdog writes the record once per watchdog-repaired outage, when comms return, and only after at least one driver restart. So one record means the watchdog restarted the driver and comms came back. The rule alerts on the first repair rather than waiting for a second outage, because `stale_secs` and `restarts` already carry the whole outage. A recovery with `COMMS_WATCHDOG=false`, or one the UPS made without a driver restart, writes no record and is outside this rule.
 
 The alert resolves 6 hours after the record. That is the widest range in the `nut-upsd-events` group, and its query cost on a live ruler has not been measured. If the cost matters, shorten it or raise the group interval. The rule does not group by `container`, because the message reads `stale_secs` and `restarts` from the matched series. Two repairs in one window alert separately only when those values differ.
 
@@ -122,15 +122,14 @@ If logind first accepted the request, the detail field carries the `PreparingFor
 
 ## NutUpsdContainerError
 
-The rule matches every `level=error` line the image writes from its entrypoint, validation, config generation, credential and TLS setup, and lifecycle helpers. It fires with no `NOTIFYCMD` wired and with host shutdown off. The lines include:
+The rule matches every `level=error` line the image's own program writes. It fires with no `NOTIFYCMD` wired and with host shutdown off. The lines include:
 
 - an environment variable it refused
 - a NUT daemon that failed to start or exited later
 - a boot refusal, such as a missing `/dev/bus/usb`, an unmountable D-Bus socket with host shutdown on, or a config or `*.user` override it could not generate or install
 - a certificate or credential it could not provision
 - a comms watchdog whose driver restart failed on any attempt, or that is still restarting from its last fast retry onward
-- a pidfile PID it refused to kill
-- a background worker it had to respawn
+- a metrics exporter it had to start again
 - an `upsd` that stopped answering the protocol probe, after which the container stops its services and exits
 - a forced-shutdown path record
 

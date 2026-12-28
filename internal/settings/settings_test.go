@@ -3,6 +3,8 @@ package settings
 import (
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -158,5 +160,43 @@ func TestWhere(t *testing.T) {
 	ups, addr, err := Where(func(k string) (string, bool) { v, ok := env[k]; return v, ok })
 	if ups != "rack" || addr != "192.0.2.7:3493" || err != nil {
 		t.Errorf("Where = %s at %s, %v", ups, addr, err)
+	}
+}
+
+// Every setting and every default stands in the table of docs/configuration.md,
+// and the table has no other.
+func TestSettingsAreDocumented(t *testing.T) {
+	page, err := os.ReadFile("../../docs/configuration.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	documented := map[string]string{}
+	for _, m := range regexp.MustCompile("(?m)^\\| `([A-Z_]+)` \\| .* \\| (.*) \\|$").FindAllStringSubmatch(string(page), -1) {
+		documented[m[1]] = strings.Trim(m[2], "`")
+	}
+	delete(documented, "ALLOWED_HOSTS") // the exporter's
+	read := map[string]bool{}
+	plain, err := Load(func(k string) (string, bool) { read[k] = true; return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name := range read {
+		if _, ok := documented[name]; !ok {
+			t.Errorf("%s is read and stands on no page", name)
+		}
+	}
+	for name, value := range documented {
+		if !read[name] {
+			t.Errorf("%s is documented, and nothing reads it", name)
+		}
+		if value == "Unset" || value == "Random" || value == "Hardware default" || value == "$API_ADDRESS" {
+			continue
+		}
+		set, err := load(t, map[string]string{name: value})
+		if err != nil {
+			t.Errorf("%s=%s, its documented default: %v", name, value, err)
+		} else if !reflect.DeepEqual(set, plain) {
+			t.Errorf("%s=%s is not the default", name, value)
+		}
 	}
 }
