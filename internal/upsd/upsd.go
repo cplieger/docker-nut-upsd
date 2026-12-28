@@ -41,11 +41,16 @@ func (c Client) Vars(ctx context.Context) (map[string]string, error) {
 	return vars, err
 }
 
-// Status asks upsd for ups.status alone, so the answer is one line
-// whatever the UPS's inventory. Its error is Vars's.
+// Status asks upsd for ups.status alone, so the answer is one line whatever the
+// UPS's inventory. Its error is Vars's. "WAIT" is no status: upsd says it until
+// the driver has told it everything.
 func (c Client) Status(ctx context.Context) error {
 	return c.exchange(ctx, "GET VAR "+c.UPS+" ups.status", func(r *bufio.Reader) error {
-		return readVar(r, c.UPS, "ups.status")
+		status, err := readVar(r, c.UPS, "ups.status")
+		if err == nil && status == "WAIT" {
+			return fmt.Errorf("%w yet", ErrNoData)
+		}
+		return err
 	})
 }
 
@@ -90,22 +95,22 @@ func errReply(line string) (isErr bool, err error) {
 
 // readVar parses the answer to GET VAR <ups> <name>, RFC 9271: one VAR line
 // for that variable, or one ERR line.
-func readVar(r *bufio.Reader, ups, want string) error {
+func readVar(r *bufio.Reader, ups, want string) (string, error) {
 	line, err := readLine(r)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if isErr, replyErr := errReply(line); isErr {
-		return replyErr
+		return "", replyErr
 	}
-	name, _, err := parseVarLine(line, ups)
+	name, value, err := parseVarLine(line, ups)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if name != want {
-		return fmt.Errorf("upsd answered GET VAR %s with %s", want, name)
+		return "", fmt.Errorf("upsd answered GET VAR %s with %s", want, name)
 	}
-	return nil
+	return value, nil
 }
 
 // readVarList parses the answer to LIST VAR <ups>, RFC 9271:

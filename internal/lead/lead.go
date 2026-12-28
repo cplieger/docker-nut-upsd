@@ -84,6 +84,7 @@ const (
 	driverStart   = 90 * time.Second
 	upsdStart     = 30 * time.Second
 	exporterStart = 10 * time.Second
+	firstData     = 5 * time.Second
 	poll          = 100 * time.Millisecond
 
 	// Docker kills the container after 10 seconds. upsmon, upsd and the drivers
@@ -123,6 +124,10 @@ func (l *Lead) Run(ctx context.Context) int {
 	if !ok {
 		return l.failed(ctx)
 	}
+	// upsmon calls a UPS that upsd has not heard of yet a strange one. A UPS that
+	// has nothing to say must not keep the clients waiting.
+	for late := time.Now().Add(firstData); !l.System.Fresh(ctx) && time.Now().Before(late) && pause(ctx, poll); {
+	}
 	l.Log.Info("starting upsmon") // an alert rule waits for these words
 	upsmon, err := l.System.StartUpsmon()
 	if err != nil {
@@ -130,7 +135,7 @@ func (l *Lead) Run(ctx context.Context) int {
 		return 1
 	}
 	l.change(func(s *State) { s.Upsmon = new(true) })
-	l.Log.Info("NUT runs", "ups", l.Settings.UPSName)
+	l.Log.Info("NUT services started; supervising upsmon", "ups", l.Settings.UPSName)
 
 	if l.Settings.CommsWatchdog && l.Settings.CommsCheck > 0 {
 		watchers.Go(func() { l.watchComms(watching) })
@@ -250,10 +255,10 @@ func (l *Lead) begin(ctx context.Context, what string, start func() (Process, er
 	for !ready() {
 		select {
 		case <-p.Done():
-			l.Log.Error(what+" start failed", "rc", p.Code())
+			l.Log.Error(what+" start failed or timed out", "rc", p.Code())
 			return nil, false
 		case <-late.C:
-			l.Log.Error(what+" did not get ready in time", "limit", limit.String())
+			l.Log.Error(what+" start failed or timed out", "limit", limit.String())
 			end(ctx, p, stopLimit)
 			return nil, false
 		case <-ctx.Done():

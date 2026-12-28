@@ -115,7 +115,7 @@ func clean(ctx context.Context, log *slog.Logger) error {
 		}
 	}
 	for _, dir := range []string{configDir, secretDir} {
-		if _, err := filesafe.CleanupStaleTemps(ctx, dir, 0, filesafe.WithLogger(log)); err != nil {
+		if _, err := filesafe.CleanupStaleTemps(ctx, dir, time.Nanosecond, filesafe.WithLogger(log)); err != nil {
 			log.Warn("half-written files of the last run stay", "dir", dir, "err", err.Error())
 		}
 	}

@@ -2,7 +2,7 @@ package main
 
 import (
 	"cmp"
-	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
@@ -21,6 +21,8 @@ func notify(w io.Writer, getenv func(string) string, args []string) int {
 		level = slog.LevelError
 	}
 	ups, _, _ := strings.Cut(getenv("UPSNAME"), "@")
-	newLogger(w).Log(context.Background(), level, "UPS event", "event", event, "ups", cmp.Or(ups, "upsmon"), "detail", strings.Join(args, " "))
+	// Each value in quotes, as an operator's own filter may look for event="FSD".
+	_, _ = fmt.Fprintf(w, "level=%s msg=\"UPS event\" event=%q ups=%q detail=%q\n",
+		levelName(level), event, cmp.Or(ups, "upsmon"), strings.Join(args, " "))
 	return 0
 }

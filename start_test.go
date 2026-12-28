@@ -15,13 +15,13 @@ import (
 
 func TestNotify(t *testing.T) {
 	for _, tt := range []struct{ event, ups, said, want string }{
-		{"ONBATT", "ups@127.0.0.1:3493", "UPS ups on battery", `level=warn msg="UPS event" event=ONBATT ups=ups detail="UPS ups on battery"`},
-		{"ONLINE", "ups@localhost", "", `level=info msg="UPS event" event=ONLINE ups=ups detail=""`},
-		{"NOTALARM", "ups@localhost", "ok", `level=info msg="UPS event" event=NOTALARM ups=ups detail=ok`},
-		{"FSD", "ups@localhost", "x", `level=error msg="UPS event" event=FSD ups=ups detail=x`},
-		{"SHUTDOWN", "", "x", `level=error msg="UPS event" event=SHUTDOWN ups=upsmon detail=x`},
-		{"", "", "x", `level=warn msg="UPS event" event=unknown ups=upsmon detail=x`},
-		{"ALARM", "ups@h", "a\"\nlevel=error msg=forged", `level=warn msg="UPS event" event=ALARM ups=ups detail="a\"\nlevel=error msg=forged"`},
+		{"ONBATT", "ups@127.0.0.1:3493", "UPS ups on battery", `level=warn msg="UPS event" event="ONBATT" ups="ups" detail="UPS ups on battery"`},
+		{"ONLINE", "ups@localhost", "", `level=info msg="UPS event" event="ONLINE" ups="ups" detail=""`},
+		{"NOTALARM", "ups@localhost", "ok", `level=info msg="UPS event" event="NOTALARM" ups="ups" detail="ok"`},
+		{"FSD", "ups@localhost", "x", `level=error msg="UPS event" event="FSD" ups="ups" detail="x"`},
+		{"SHUTDOWN", "", "x", `level=error msg="UPS event" event="SHUTDOWN" ups="upsmon" detail="x"`},
+		{"", "", "x", `level=warn msg="UPS event" event="unknown" ups="upsmon" detail="x"`},
+		{"ALARM", "ups@h", "a\"\nlevel=error msg=forged", `level=warn msg="UPS event" event="ALARM" ups="ups" detail="a\"\nlevel=error msg=forged"`},
 	} {
 		var b bytes.Buffer
 		notify(&b, func(k string) string { return map[string]string{"NOTIFYTYPE": tt.event, "UPSNAME": tt.ups}[k] }, []string{tt.said})

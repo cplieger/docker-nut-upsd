@@ -12,7 +12,7 @@ On `SIGTERM` the container stops the watchdog, the D-Bus check, the exporter and
 
 ## When the container exits on purpose
 
-- A daemon fails to start at boot. The log names it, such as `upsdrvctl start failed or timed out at boot`.
+- A daemon fails to start at boot. The log names it, such as `UPS driver start failed or timed out`.
 - `upsd` stops answering for about a minute, four failed checks 15 seconds apart. The log shows `upsd unresponsive; stopping services and exiting so the restart policy rebuilds the stack`.
 - The monitor runs the shutdown command after a forced shutdown and exits. With host shutdown off, the restart policy starts the container again until mains power returns.
 
