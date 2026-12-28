@@ -7,7 +7,7 @@ require (
 	github.com/cplieger/go/envx/v3 v3.0.0-dev.24
 	github.com/cplieger/go/filesafe v1.3.0-dev.24
 	github.com/cplieger/go/health/v2 v2.1.0-dev.17
-	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.83
+	github.com/cplieger/go/httpserver/v3 v3.0.0-dev.84
 	github.com/cplieger/go/masked v1.1.0-dev.4
 	github.com/cplieger/go/measure/v3 v3.0.0-dev.7
 )

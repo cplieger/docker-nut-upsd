@@ -89,7 +89,7 @@ func (h *Host) DriverServes(name string) bool {
 
 // StopUpsmon asks upsmon's working half to end. The other half, our child, ends
 // with it.
-func (h *Host) StopUpsmon(ctx context.Context) error {
+func (*Host) StopUpsmon(ctx context.Context) error {
 	return run(ctx, "/usr/sbin/upsmon", "-c", "stop")
 }
 
@@ -129,7 +129,7 @@ func (h *Host) PoweringOff() bool {
 }
 
 // CanPowerOff asks the host's logind.
-func (h *Host) CanPowerOff(ctx context.Context) error { return canPowerOff(ctx) }
+func (*Host) CanPowerOff(ctx context.Context) error { return canPowerOff(ctx) }
 
 // process is a started program.
 type process struct {

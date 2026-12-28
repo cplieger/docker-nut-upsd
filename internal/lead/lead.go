@@ -116,16 +116,16 @@ func (l *Lead) Run(ctx context.Context) int {
 
 	var ok bool
 	if p.exporter, ok = l.exporter(ctx); !ok {
-		return l.failed(ctx)
+		return failed(ctx)
 	}
 	for _, name := range l.Drivers {
 		if !l.firstStart(ctx, name) {
-			return l.failed(ctx)
+			return failed(ctx)
 		}
 	}
 	p.upsd, ok = l.begin(ctx, "upsd", l.System.StartUpsd, upsdStart, func() bool { return l.System.UpsdAnswers(ctx) })
 	if !ok {
-		return l.failed(ctx)
+		return failed(ctx)
 	}
 	// upsmon calls a UPS that upsd has not heard of yet a strange one. A UPS that
 	// has nothing to say must not keep the clients waiting.
@@ -155,7 +155,7 @@ func (l *Lead) Run(ctx context.Context) int {
 
 // failed is the exit code of a start that ended early: 0 when it was told to
 // stop.
-func (l *Lead) failed(ctx context.Context) int {
+func failed(ctx context.Context) int {
 	if ctx.Err() != nil {
 		return 0
 	}

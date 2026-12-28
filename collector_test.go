@@ -2,8 +2,6 @@ package main
 
 import (
 	"math"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -161,13 +159,6 @@ func TestFreshDataIsFresh(t *testing.T) {
 	got := gather(t, testExporter(t, upsd))
 	if got["nut_upsd_upsd_up"] != 1 || got["nut_upsd_ups_data_fresh"] != 1 {
 		t.Errorf("fresh data: upsd_up=%v ups_data_fresh=%v, want 1 and 1", got["nut_upsd_upsd_up"], got["nut_upsd_ups_data_fresh"])
-	}
-}
-
-func writeState(t *testing.T, dir, name, value string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(value+"\n"), 0o644); err != nil {
-		t.Fatal(err)
 	}
 }
 
