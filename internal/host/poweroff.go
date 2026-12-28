@@ -113,9 +113,9 @@ const (
 )
 
 // pending waits and asks whether the host prepares to go down.
-func (p *PowerOff) pending(ctx context.Context) (reply, string) {
+func (p *PowerOff) pending(ctx context.Context) (r reply, answer string) {
 	p.Sleep(powerOffLook)
-	answer, _ := p.Logind(ctx, "org.freedesktop.DBus.Properties.Get",
+	answer, _ = p.Logind(ctx, "org.freedesktop.DBus.Properties.Get",
 		"string:org.freedesktop.login1.Manager", "string:PreparingForShutdown")
 	switch {
 	case strings.Contains(answer, "boolean true"):

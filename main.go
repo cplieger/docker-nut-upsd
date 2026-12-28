@@ -29,11 +29,11 @@ var (
 const (
 	configDir = "/etc/nut"
 	stateDir  = "/var/run/nut"
-	// secretDir is root's alone, so nothing that runs as nut can plant a file
+	// rootDir is root's alone, so nothing that runs as nut can plant a file
 	// there.
-	secretDir = "/var/run/nut-secrets"
+	rootDir = "/var/run/nut-secrets"
 	// powerdownFlag is what upsmon leaves when it shuts the host down.
-	powerdownFlag = secretDir + "/killpower"
+	powerdownFlag = rootDir + "/killpower"
 
 	// The names upsmon calls us by. An operator's own upsmon.conf names them too.
 	notifyName   = "nut-notify.sh"

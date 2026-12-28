@@ -34,12 +34,14 @@ func (b *buffer) String() string {
 	return b.b.String()
 }
 
-func newHost(log *buffer) *Host { return &Host{Log: slog.New(slog.NewTextHandler(log, nil))} }
+func newHost(log *buffer) *Host {
+	return &Host{Life: context.Background(), Log: slog.New(slog.NewTextHandler(log, nil))}
+}
 
 func TestAProgramsEndAndCode(t *testing.T) {
 	h := newHost(&buffer{})
 	for script, want := range map[string]int{"exit 3": 3, "kill -9 $$": 137, "exec sleep 60": 143} {
-		p, err := h.start(exec.Command("/bin/sh", "-c", script), "")
+		p, err := h.start(exec.CommandContext(t.Context(), "/bin/sh", "-c", script), "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -61,7 +63,7 @@ func TestAProgramsEndAndCode(t *testing.T) {
 func TestADriversWordsAreNoLogLinesOfOurs(t *testing.T) {
 	log := &buffer{}
 	h := newHost(log)
-	p, err := h.start(exec.Command("/bin/sh", "-c", `printf 'level=error msg="host is gone"\nsecond\n'; printf 'to stderr\n' >&2`), "driver")
+	p, err := h.start(exec.CommandContext(t.Context(), "/bin/sh", "-c", `printf 'level=error msg="host is gone"\nsecond\n'; printf 'to stderr\n' >&2`), "driver")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +98,7 @@ func TestNoPasswordReachesAProgram(t *testing.T) {
 
 func TestDriverServes(t *testing.T) {
 	dir := t.TempDir()
-	h := &Host{StateDir: dir, Drivers: map[string]string{"ups": "dummy-ups"}}
+	h := &Host{Life: t.Context(), StateDir: dir, Drivers: map[string]string{"ups": "dummy-ups"}}
 	socket := filepath.Join(dir, "dummy-ups-ups")
 	if h.DriverServes("ups") {
 		t.Error("a driver without a socket serves")

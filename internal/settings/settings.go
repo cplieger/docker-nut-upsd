@@ -217,12 +217,12 @@ func (r *reader) whole(name string, fallback, least, most int) int {
 	if v == "" {
 		return fallback
 	}
-	n, err := strconv.ParseUint(v, 10, 63)
-	if err != nil || n < uint64(least) || n > uint64(most) {
+	n, err := strconv.Atoi(v)
+	if err != nil || strings.Trim(v, "0123456789") != "" || n < least || n > most {
 		r.refuse(name, fmt.Sprintf("must be a whole number from %d to %d", least, most))
 		return fallback
 	}
-	return int(n)
+	return n
 }
 
 func (r *reader) seconds(name string, fallback, least int) time.Duration {

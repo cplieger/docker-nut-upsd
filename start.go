@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -52,7 +53,8 @@ func prepare(ctx context.Context, s *settings.Settings, log *slog.Logger) (*lead
 	if err != nil {
 		return nil, err
 	}
-	if err := clean(ctx, log); err != nil {
+	err = clean(ctx, log)
+	if err != nil {
 		return nil, err
 	}
 	own, err := readOwn(ctx, log)
@@ -66,7 +68,7 @@ func prepare(ctx context.Context, s *settings.Settings, log *slog.Logger) (*lead
 		}
 	}
 	h := &host.Host{
-		Upsd: upsd.Client{Addr: s.UpsdAddr(), UPS: s.UPSName}, StateDir: stateDir, PowerdownFlag: powerdownFlag,
+		Life: context.WithoutCancel(ctx), Upsd: upsd.Client{Addr: s.UpsdAddr(), UPS: s.UPSName}, StateDir: stateDir, PowerdownFlag: powerdownFlag,
 		Drivers: map[string]string{}, Group: group, Log: log,
 	}
 	l := &lead.Lead{System: h, Settings: s, Tries: conf.Tries, Pause: conf.Pause, Log: log}
@@ -84,7 +86,7 @@ func prepare(ctx context.Context, s *settings.Settings, log *slog.Logger) (*lead
 	news := &feed{}
 	l.Report = news.send
 	h.ExporterReady = news.ready.Load
-	h.Exporter = func() (*exec.Cmd, error) { return exporterCommand(s, news) }
+	h.Exporter = func() (*exec.Cmd, error) { return exporterCommand(h.Life, s, news) }
 	return l, nil
 }
 
@@ -114,7 +116,7 @@ func clean(ctx context.Context, log *slog.Logger) error {
 			log.Info("removed a file of the last run", "path", path)
 		}
 	}
-	for _, dir := range []string{configDir, secretDir} {
+	for _, dir := range []string{configDir, rootDir} {
 		if _, err := filesafe.CleanupStaleTemps(ctx, dir, time.Nanosecond, filesafe.WithLogger(log)); err != nil {
 			log.Warn("half-written files of the last run stay", "dir", dir, "err", err.Error())
 		}
@@ -137,7 +139,7 @@ func readOwn(ctx context.Context, log *slog.Logger) (map[string][]byte, error) {
 		name := strings.TrimSuffix(file, ".user")
 		info, err := os.Stat(path)
 		switch {
-		case !contains(ownFiles, name):
+		case !slices.Contains(ownFiles, name):
 			log.Warn("mounted file is none this image uses", "file", file, "uses", strings.Join(ownFiles, ".user, ")+".user")
 			continue
 		case errors.Is(err, fs.ErrNotExist):
@@ -156,15 +158,6 @@ func readOwn(ctx context.Context, log *slog.Logger) (map[string][]byte, error) {
 		log.Info("using mounted "+file, "file", file)
 	}
 	return own, nil
-}
-
-func contains(list []string, v string) bool {
-	for _, have := range list {
-		if have == v {
-			return true
-		}
-	}
-	return false
 }
 
 type driver struct{ Name, Program, Port string }
@@ -234,9 +227,7 @@ func writeConf(ctx context.Context, s *settings.Settings, own map[string][]byte,
 	if in.Certificate, err = certificate(ctx, s, install, log); err != nil {
 		return err
 	}
-	if err := passwords(ctx, in, log); err != nil {
-		return err
-	}
+	passwords(ctx, in, log)
 	for name, text := range map[string]string{"ups.conf": in.UPS(), "upsd.conf": in.Upsd(), "upsd.users": in.Users(), "upsmon.conf": in.Monitor()} {
 		data, mounted := own[name]
 		if !mounted {
@@ -252,7 +243,7 @@ func writeConf(ctx context.Context, s *settings.Settings, own map[string][]byte,
 func certificate(ctx context.Context, s *settings.Settings, install func(context.Context, string, []byte) error, log *slog.Logger) (string, error) {
 	c := &secret.Certificate{
 		Mounted: configDir + "/upsd.pem", ServeMounted: configDir + "/upsd-mounted.pem",
-		Kept: secretDir + "/upsd-selfsigned.pem", ServeKept: configDir + "/upsd-selfsigned.pem",
+		Kept: rootDir + "/upsd-selfsigned.pem", ServeKept: configDir + "/upsd-selfsigned.pem",
 		Install: install, Log: log,
 	}
 	if !s.APITLS {
@@ -263,37 +254,42 @@ func certificate(ctx context.Context, s *settings.Settings, install func(context
 }
 
 // passwords gives in the two passwords the image makes itself, where its files
-// need them.
-func passwords(ctx context.Context, in *nutconf.Input, log *slog.Logger) error {
-	const admin, local = secretDir + "/admin_password", secretDir + "/local_upsmon_password"
+// need them, and drops a kept one that they do not.
+func passwords(ctx context.Context, in *nutconf.Input, log *slog.Logger) {
+	const admin, local = rootDir + "/admin_password", rootDir + "/local_upsmon_password"
 	in.Admin = in.AdminPassword.Value.Reveal()
-	if in.OwnUsers {
-		if _, err := secret.Withdraw(admin); err != nil {
-			log.Warn("the kept password of an account that is gone stays", "path", admin, "err", err.Error())
-		}
-	} else if in.Admin == "" {
+	switch {
+	case in.OwnUsers:
+		drop(admin, log)
+	case in.Admin == "":
 		in.Admin = secret.Password(ctx, admin, "admin", log)
 	}
 	if in.OwnUsers || in.OwnMonitor {
-		if _, err := secret.Withdraw(local); err != nil {
-			log.Warn("the kept password of an account that is gone stays", "path", local, "err", err.Error())
-		}
-		if in.OwnUsers != in.OwnMonitor {
-			log.Warn("only one of upsd.users.user and upsmon.conf.user is mounted, so the image's own half uses API_USER as upsmon's primary account; the mounted file must name the same account and password, or a forced shutdown is refused",
-				"user", in.APIUser)
-		}
+		drop(local, log)
 	} else {
 		in.Local = secret.Password(ctx, local, settings.LocalUser, log)
 	}
-	for _, p := range []settings.Password{in.APIPassword, in.AdminPassword} {
-		if p.Value.Reveal() == "" {
-			continue
-		}
-		for _, fault := range p.Weak() {
-			log.Warn(p.Source+" "+fault, "var", p.Source)
-		}
+	if in.OwnUsers != in.OwnMonitor {
+		log.Warn("only one of upsd.users.user and upsmon.conf.user is mounted, so the image's own half uses API_USER as upsmon's primary account; the mounted file must name the same account and password, or a forced shutdown is refused",
+			"user", in.APIUser)
 	}
-	return nil
+	weak(in.APIPassword, log)
+	weak(in.AdminPassword, log)
+}
+
+func drop(kept string, log *slog.Logger) {
+	if _, err := secret.Withdraw(kept); err != nil {
+		log.Warn("the kept password of an account that is gone stays", "path", kept, "err", err.Error())
+	}
+}
+
+func weak(p settings.Password, log *slog.Logger) {
+	if p.Value.Reveal() == "" {
+		return
+	}
+	for _, fault := range p.Weak() {
+		log.Warn(p.Source+" "+fault, "var", p.Source)
+	}
 }
 
 // install writes a file that root and the group nut can read.
@@ -313,12 +309,13 @@ func groupID(name string) (int, error) {
 }
 
 // exporterCommand runs this program again as the metrics exporter.
-func exporterCommand(s *settings.Settings, news *feed) (*exec.Cmd, error) {
+func exporterCommand(ctx context.Context, s *settings.Settings, news *feed) (*exec.Cmd, error) {
 	states, ready, err := news.open()
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command("/proc/self/exe", "exporter",
+	//nolint:gosec,nolintlint // our own program and judged settings
+	cmd := exec.CommandContext(ctx, "/proc/self/exe", "exporter",
 		"-listen", net.JoinHostPort(s.MetricsAddress, strconv.Itoa(s.MetricsPort)),
 		"-upsd", s.UpsdAddr(), "-ups", s.UPSName, "-host-poweroff="+strconv.FormatBool(s.PowerOffHost), "-user", "nut")
 	cmd.ExtraFiles = []*os.File{states, ready}

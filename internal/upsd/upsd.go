@@ -1,3 +1,4 @@
+// Package upsd asks NUT's server about a UPS.
 package upsd
 
 import (

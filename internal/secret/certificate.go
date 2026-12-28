@@ -82,7 +82,7 @@ func (c *Certificate) withdraw(path string) error {
 func (c *Certificate) mounted(ctx context.Context) ([]byte, error) {
 	info, err := os.Stat(c.Mounted)
 	if errors.Is(err, fs.ErrNotExist) {
-		if _, err := os.Lstat(c.Mounted); err == nil {
+		if _, lerr := os.Lstat(c.Mounted); lerr == nil {
 			c.Log.Warn("the mounted certificate is a link that leads nowhere, so the image uses its own", "path", c.Mounted)
 		}
 		return nil, nil

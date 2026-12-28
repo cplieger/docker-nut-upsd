@@ -100,7 +100,7 @@ func (in *Input) Monitor() string {
 	} {
 		fmt.Fprintf(&b, "%s %d\n", line.name, line.value)
 	}
-	for _, event := range strings.Fields("ONLINE ONBATT LOWBATT FSD COMMOK COMMBAD SHUTDOWN REPLBATT NOPARENT OFF NOTOFF " +
+	for event := range strings.FieldsSeq("ONLINE ONBATT LOWBATT FSD COMMOK COMMBAD SHUTDOWN REPLBATT NOPARENT OFF NOTOFF " +
 		"BYPASS NOTBYPASS OVER NOTOVER CAL NOTCAL NOCOMM ALARM NOTALARM OTHER") {
 		how := "SYSLOG+EXEC"
 		// NUT writes these two with text the device sent, as it came.

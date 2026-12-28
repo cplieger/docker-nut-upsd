@@ -30,11 +30,7 @@ func (l *Lead) watchComms(ctx context.Context) {
 		if outage.IsZero() {
 			outage = now
 		}
-		limit := s.CommsTimeout
-		if restarts >= s.FastRetries {
-			limit *= time.Duration(s.Backoff)
-		}
-		if now.Sub(stale) < limit || ctx.Err() != nil {
+		if now.Sub(stale) < l.patience(restarts) || ctx.Err() != nil {
 			continue
 		}
 		stale = time.Time{}
@@ -43,6 +39,14 @@ func (l *Lead) watchComms(ctx context.Context) {
 			l.change(func(s *State) { s.DriverRestarts++ })
 		}
 	}
+}
+
+// patience is how long the data may be stale before the next restart.
+func (l *Lead) patience(restarts int) time.Duration {
+	if restarts < l.Settings.FastRetries {
+		return l.Settings.CommsTimeout
+	}
+	return l.Settings.CommsTimeout * time.Duration(l.Settings.Backoff)
 }
 
 // restartDriver ends the driver and starts it again. It does nothing while the

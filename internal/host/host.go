@@ -25,6 +25,9 @@ import (
 // Host is the machine NUT runs on.
 type Host struct {
 	Upsd upsd.Client
+	// Life outlives every program: they end in their order, not with the signal
+	// that ends us.
+	Life context.Context
 	// StateDir is NUT's folder for sockets, and PowerdownFlag the file upsmon
 	// writes when it shuts the host down.
 	StateDir, PowerdownFlag string
@@ -46,18 +49,18 @@ var _ lead.System = (*Host)(nil)
 // the driver, so the process is the driver's own. The second F keeps the PID
 // file, which a person's own upsdrvctl reads.
 func (h *Host) StartDriver(name string) (lead.Process, error) {
-	return h.start(exec.Command("/usr/sbin/upsdrvctl", "-FF", "start", name), "driver")
+	return h.start(exec.CommandContext(h.Life, "/usr/sbin/upsdrvctl", "-FF", "start", name), "driver")
 }
 
 // StartUpsd runs NUT's server.
 func (h *Host) StartUpsd() (lead.Process, error) {
-	return h.start(exec.Command("/usr/sbin/upsd", "-FF"), "upsd")
+	return h.start(exec.CommandContext(h.Life, "/usr/sbin/upsd", "-FF"), "upsd")
 }
 
 // StartUpsmon runs NUT's monitor. Its lines go out as they come, since the
 // alert rules read them.
 func (h *Host) StartUpsmon() (lead.Process, error) {
-	return h.start(exec.Command("/usr/sbin/upsmon", "-F"), "")
+	return h.start(exec.CommandContext(h.Life, "/usr/sbin/upsmon", "-F"), "")
 }
 
 // StartExporter runs the metrics exporter.
@@ -75,7 +78,8 @@ func (h *Host) ExporterServes() bool { return h.ExporterReady() }
 // DriverServes reports whether the driver's socket takes a connection. A driver
 // opens it once it has read the UPS.
 func (h *Host) DriverServes(name string) bool {
-	conn, err := net.DialTimeout("unix", filepath.Join(h.StateDir, h.Drivers[name]+"-"+name), time.Second)
+	d := net.Dialer{Timeout: time.Second}
+	conn, err := d.DialContext(h.Life, "unix", filepath.Join(h.StateDir, h.Drivers[name]+"-"+name))
 	if err != nil {
 		return false
 	}
@@ -101,12 +105,17 @@ func (h *Host) Fresh(ctx context.Context) bool { return h.Upsd.Status(ctx) == ni
 
 // ShareUSB lets the group nut open every USB device there is now.
 func (h *Host) ShareUSB() error {
-	return filepath.WalkDir(usbDevices, func(path string, _ fs.DirEntry, err error) error {
+	bus, err := os.OpenRoot(usbDevices)
+	if err != nil {
+		return err
+	}
+	defer bus.Close()
+	return fs.WalkDir(bus.FS(), ".", func(path string, _ fs.DirEntry, err error) error {
 		if err == nil {
-			err = os.Lchown(path, -1, h.Group)
+			err = bus.Lchown(path, -1, h.Group)
 		}
 		// A device can leave the bus while we look.
-		if errors.Is(err, fs.ErrNotExist) && path != usbDevices {
+		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
 		return err

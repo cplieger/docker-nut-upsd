@@ -97,22 +97,25 @@ const (
 	probeFails = 4
 )
 
+// parts are the programs beside the drivers.
+type parts struct{ exporter, upsd, upsmon Process }
+
 // Run starts NUT, watches it until ctx ends or one of its parts gives up, and
 // stops it. The answer is the container's exit code.
 func (l *Lead) Run(ctx context.Context) int {
 	l.drivers = make(map[string]Process)
-	var exporter, upsd, upsmon Process
+	var p parts
 	var watchers sync.WaitGroup
 	watching, stopWatching := context.WithCancel(ctx)
 	defer func() {
 		l.change(func(s *State) { s.Stopping = true })
 		stopWatching()
 		watchers.Wait()
-		l.stop(exporter, upsd, upsmon)
+		l.stop(p)
 	}()
 
-	exporter, ok := l.exporter(ctx)
-	if !ok {
+	var ok bool
+	if p.exporter, ok = l.exporter(ctx); !ok {
 		return l.failed(ctx)
 	}
 	for _, name := range l.Drivers {
@@ -120,17 +123,21 @@ func (l *Lead) Run(ctx context.Context) int {
 			return l.failed(ctx)
 		}
 	}
-	upsd, ok = l.begin(ctx, "upsd", l.System.StartUpsd, upsdStart, func() bool { return l.System.UpsdAnswers(ctx) })
+	p.upsd, ok = l.begin(ctx, "upsd", l.System.StartUpsd, upsdStart, func() bool { return l.System.UpsdAnswers(ctx) })
 	if !ok {
 		return l.failed(ctx)
 	}
 	// upsmon calls a UPS that upsd has not heard of yet a strange one. A UPS that
 	// has nothing to say must not keep the clients waiting.
-	for late := time.Now().Add(firstData); !l.System.Fresh(ctx) && time.Now().Before(late) && pause(ctx, poll); {
+	late := time.Now().Add(firstData)
+	for !l.System.Fresh(ctx) && time.Now().Before(late) {
+		if !pause(ctx, poll) {
+			break
+		}
 	}
 	l.Log.Info("starting upsmon") // an alert rule waits for these words
-	upsmon, err := l.System.StartUpsmon()
-	if err != nil {
+	var err error
+	if p.upsmon, err = l.System.StartUpsmon(); err != nil {
 		l.Log.Error("upsmon cannot start", "err", err.Error())
 		return 1
 	}
@@ -143,7 +150,7 @@ func (l *Lead) Run(ctx context.Context) int {
 	if l.Settings.PowerOffHost && l.Settings.DBusProbe > 0 {
 		watchers.Go(func() { l.watchPowerOffPath(watching) })
 	}
-	return l.watch(ctx, &exporter, upsmon)
+	return l.watch(ctx, &p)
 }
 
 // failed is the exit code of a start that ended early: 0 when it was told to
@@ -156,7 +163,7 @@ func (l *Lead) failed(ctx context.Context) int {
 }
 
 // watch waits for the end: upsmon's, upsd's silence or ctx's.
-func (l *Lead) watch(ctx context.Context, exporter *Process, upsmon Process) int {
+func (l *Lead) watch(ctx context.Context, p *parts) int {
 	tick := time.NewTicker(probeEvery)
 	defer tick.Stop()
 	silent := 0
@@ -165,9 +172,9 @@ func (l *Lead) watch(ctx context.Context, exporter *Process, upsmon Process) int
 		case <-ctx.Done():
 			l.Log.Info("told to stop")
 			return 0
-		case <-upsmon.Done():
+		case <-p.upsmon.Done():
 			l.change(func(s *State) { s.Upsmon = new(false) })
-			code := upsmon.Code()
+			code := p.upsmon.Code()
 			if code == 0 {
 				// Only an executed SHUTDOWNCMD ends upsmon's parent with 0.
 				l.Log.Warn("upsmon parent exited after running SHUTDOWNCMD; a forced shutdown (FSD) was executed", "rc", code)
@@ -175,27 +182,33 @@ func (l *Lead) watch(ctx context.Context, exporter *Process, upsmon Process) int
 				l.Log.Error("upsmon exited unexpectedly", "rc", code)
 			}
 			return code
-		case <-done(*exporter):
-			l.Log.Error("metrics exporter exited; starting a fresh one", "rc", (*exporter).Code())
-			*exporter, _ = l.exporter(ctx)
+		case <-done(p.exporter):
+			l.Log.Error("metrics exporter exited; starting a fresh one", "rc", p.exporter.Code())
+			p.exporter, _ = l.exporter(ctx)
 		case <-tick.C:
-			if l.System.UpsdAnswers(ctx) {
-				silent = 0
-				continue
-			}
-			if ctx.Err() != nil {
-				continue
-			}
-			silent++
+			silent = l.probe(ctx, silent)
 			if silent == probeFails {
-				// upsmon outlives a hanging upsd and the watchdog restarts only
-				// the driver, so nothing else would end this.
-				l.Log.Error("upsd unresponsive; stopping services and exiting so the restart policy rebuilds the stack", "consecutive_failures", silent)
 				return 1
 			}
-			l.Log.Warn("upsd not responding to protocol probe", "consecutive_failures", silent, "threshold", probeFails)
 		}
 	}
+}
+
+// probe asks upsd and answers how often it has been silent in a row.
+func (l *Lead) probe(ctx context.Context, silent int) int {
+	switch {
+	case l.System.UpsdAnswers(ctx):
+		return 0
+	case ctx.Err() != nil:
+		return silent
+	case silent+1 < probeFails:
+		l.Log.Warn("upsd not responding to protocol probe", "consecutive_failures", silent+1, "threshold", probeFails)
+	default:
+		// upsmon outlives a hanging upsd and the watchdog restarts only the
+		// driver, so nothing else would end this.
+		l.Log.Error("upsd unresponsive; stopping services and exiting so the restart policy rebuilds the stack", "consecutive_failures", silent+1)
+	}
+	return silent + 1
 }
 
 // done is p's end, or never for a program that was not started.
@@ -271,28 +284,28 @@ func (l *Lead) begin(ctx context.Context, what string, start func() (Process, er
 
 // stop ends upsmon first, so it does not take the end of upsd for a power cut,
 // and the drivers last.
-func (l *Lead) stop(exporter, upsd, upsmon Process) {
+func (l *Lead) stop(p parts) {
 	l.Log.Info("stopping NUT services")
 	ctx := context.Background()
-	if upsmon != nil && !ended(upsmon) {
+	if p.upsmon != nil && !ended(p.upsmon) {
 		limited, cancel := context.WithTimeout(ctx, stopLimit)
 		if err := l.System.StopUpsmon(limited); err != nil {
 			l.Log.Warn("upsmon stop failed", "err", err.Error())
 		}
 		select {
-		case <-upsmon.Done():
+		case <-p.upsmon.Done():
 		case <-limited.Done():
-			upsmon.Signal(syscall.SIGKILL)
+			p.upsmon.Signal(syscall.SIGKILL)
 		}
 		cancel()
 	}
-	end(ctx, upsd, stopLimit)
+	end(ctx, p.upsd, stopLimit)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var all sync.WaitGroup
-	all.Go(func() { end(ctx, exporter, stopLimit) })
-	for _, p := range l.drivers {
-		all.Go(func() { end(ctx, p, stopLimit) })
+	all.Go(func() { end(ctx, p.exporter, stopLimit) })
+	for _, d := range l.drivers {
+		all.Go(func() { end(ctx, d, stopLimit) })
 	}
 	all.Wait()
 	l.Log.Info("NUT service stop sequence completed")
