@@ -13,8 +13,8 @@ readonly PASSWORD_MIN_LENGTH=12
 
 # Generated-credential cache paths (root-only /var/run/nut-secrets -- see
 # _resolve_cached_password).
-readonly ADMIN_PASSWORD_FILE=/var/run/nut-secrets/admin_password
-readonly LOCAL_UPSMON_PASSWORD_FILE=/var/run/nut-secrets/local_upsmon_password
+readonly ADMIN_PASSWORD_CACHE=/var/run/nut-secrets/admin_password
+readonly LOCAL_UPSMON_PASSWORD_CACHE=/var/run/nut-secrets/local_upsmon_password
 
 # _replace_file SRC DST CAUSE_VAR: atomic-install rename with a
 # directory-destination guard, shared by every mktemp + rename site below.
@@ -111,12 +111,80 @@ _resolve_cached_password() {
   printf '%s' "$_rcp_pw"
 }
 
+# load_password_file VAR -- reads VAR from the file VAR_FILE names. Once VAR_FILE is
+# set it decides alone: an empty name, a file that cannot be read and a blank one stop
+# the start, and never fall back to VAR. One trailing line ending is the file's, not
+# the password's. VAR_NAME is what a later check calls the setting.
+load_password_file() {
+  _lpf_var=$1 _lpf_set='' _lpf_file='' _lpf_env=''
+  unset "${_lpf_var}_NAME"
+  eval "_lpf_set=\${${_lpf_var}_FILE+x} _lpf_file=\${${_lpf_var}_FILE:-} _lpf_env=\${${_lpf_var}:-}"
+  [ "$_lpf_set" = x ] || return 0
+  case "$_lpf_file" in
+    *[![:space:]]*) ;;
+    *)
+      printf 'level=error msg="%s_FILE is set and names no file; give it the path of the password file, or remove it"\n' "$_lpf_var" >&2
+      return 1
+      ;;
+  esac
+  if [ -n "$_lpf_env" ]; then
+    printf 'level=warn msg="%s is ignored because %s_FILE is set; remove it"\n' "$_lpf_var" "$_lpf_var" >&2
+  fi
+  # A shell drops a NUL without a word, and a file saved as UTF-16 is full of them.
+  _lpf_bytes=''
+  if [ -f "$_lpf_file" ]; then
+    _lpf_bytes=$(wc -c 2>/dev/null <"$_lpf_file") || _lpf_bytes=''
+  fi
+  _lpf_fault=''
+  _lpf_pw=''
+  if [ -n "$_lpf_bytes" ] && [ "$_lpf_bytes" -gt 4096 ]; then
+    _lpf_fault='is larger than 4096 bytes, so it is not the password alone'
+  # The x keeps the line endings a command substitution would drop.
+  elif [ -z "$_lpf_bytes" ] || ! _lpf_pw=$(cat -- "$_lpf_file" 2>/dev/null && printf x); then
+    printf 'level=error msg="%s_FILE does not name a readable file (is the volume mounted?)"\n' "$_lpf_var" >&2
+    return 1
+  elif [ "$(tr -d '\000' 2>/dev/null <"$_lpf_file" | wc -c)" -ne "$_lpf_bytes" ]; then
+    _lpf_fault='is not plain text; save it as UTF-8'
+  fi
+  _lpf_pw=${_lpf_pw%x}
+  _lpf_lf='
+'
+  _lpf_crlf="$(printf '\r')$_lpf_lf"
+  case "$_lpf_pw" in
+    *"$_lpf_crlf") _lpf_pw=${_lpf_pw%"$_lpf_crlf"} ;;
+    *"$_lpf_lf") _lpf_pw=${_lpf_pw%"$_lpf_lf"} ;;
+  esac
+  case "$_lpf_fault$_lpf_pw" in
+    *[![:space:]]*) ;;
+    *) _lpf_fault='is blank' ;;
+  esac
+  case "$_lpf_pw" in
+    *[[:cntrl:]]*) : "${_lpf_fault:=must hold the password alone, on one line}" ;;
+  esac
+  if [ -n "$_lpf_fault" ]; then
+    printf 'level=error msg="the file %s_FILE names %s"\n' "$_lpf_var" "$_lpf_fault" >&2
+    return 1
+  fi
+  # A group is the operator's choice, so only a file everyone can read is told.
+  _lpf_mode=$(stat -L -c %a -- "$_lpf_file" 2>/dev/null) || _lpf_mode=unknown
+  case "$_lpf_mode" in
+    *[4-7] | unknown)
+      printf 'level=warn msg="everyone can read the password file" path="%s" mode=%s hint="run chmod o= on it"\n' \
+        "$(log_value "$_lpf_file")" "$_lpf_mode" >&2
+      ;;
+  esac
+  # A variable of the environment stays exported when it gets a new value, and every
+  # child would see the password then.
+  unset "$_lpf_var"
+  eval "$_lpf_var=\$_lpf_pw ${_lpf_var}_NAME=${_lpf_var}_FILE"
+}
+
 # ADMIN_PASSWORD: cached at /var/run/nut-secrets/admin_password so it's stable
 # across in-container restarts (see _resolve_cached_password). If the env var
 # is non-empty, always use that value.
 resolve_admin_password() {
   if [ -z "${ADMIN_PASSWORD:-}" ]; then
-    ADMIN_PASSWORD=$(_resolve_cached_password ADMIN_PASSWORD "$ADMIN_PASSWORD_FILE") || return 1
+    ADMIN_PASSWORD=$(_resolve_cached_password ADMIN_PASSWORD "$ADMIN_PASSWORD_CACHE") || return 1
   fi
 }
 
@@ -127,16 +195,16 @@ resolve_admin_password() {
 # overwritten.
 resolve_local_upsmon_password() {
   # shellcheck disable=SC2034  # consumed by sourced generate-config.sh
-  LOCAL_UPSMON_PASSWORD=$(_resolve_cached_password LOCAL_UPSMON_PASSWORD "$LOCAL_UPSMON_PASSWORD_FILE") || return 1
+  LOCAL_UPSMON_PASSWORD=$(_resolve_cached_password LOCAL_UPSMON_PASSWORD "$LOCAL_UPSMON_PASSWORD_CACHE") || return 1
 }
 
 withdraw_unused_credential_caches() {
   _wuc_files=''
   if user_override_present upsd.users; then
-    _wuc_files="$ADMIN_PASSWORD_FILE"
+    _wuc_files="$ADMIN_PASSWORD_CACHE"
   fi
   if ! local_upsmon_credential_active; then
-    _wuc_files="$_wuc_files $LOCAL_UPSMON_PASSWORD_FILE"
+    _wuc_files="$_wuc_files $LOCAL_UPSMON_PASSWORD_CACHE"
   fi
   for _wuc_file in $_wuc_files; do
     _wuc_err=$(rm -f "$_wuc_file" 2>&1) || :
@@ -154,12 +222,13 @@ withdraw_unused_credential_caches() {
 warn_weak_api_password() {
   _wwp_api=$(nut_stored_word "$API_PASSWORD")
   if [ "${#_wwp_api}" -lt "$PASSWORD_MIN_LENGTH" ]; then
-    printf 'level=warn msg="API_PASSWORD is weak (<%d chars; so is the shipped default). Acceptable on a trusted LAN; rotate it if your NUT client supports custom credentials."\n' \
-      "$PASSWORD_MIN_LENGTH" >&2
+    printf 'level=warn msg="%s is weak (<%d chars; so is the shipped default). Acceptable on a trusted LAN; rotate it if your NUT client supports custom credentials."\n' \
+      "${API_PASSWORD_NAME:-API_PASSWORD}" "$PASSWORD_MIN_LENGTH" >&2
   fi
   case "$API_PASSWORD" in
     *[[:space:]]*)
-      printf 'level=warn msg="API_PASSWORD contains whitespace; the bundled NUT clients send PASSWORD unquoted, so a client that does not quote it will fail to authenticate" var=API_PASSWORD\n' >&2
+      printf 'level=warn msg="%s contains whitespace; the bundled NUT clients send PASSWORD unquoted, so a client that does not quote it will fail to authenticate" var=%s\n' \
+        "${API_PASSWORD_NAME:-API_PASSWORD}" "${API_PASSWORD_NAME:-API_PASSWORD}" >&2
       ;;
   esac
 }
@@ -167,12 +236,13 @@ warn_weak_api_password() {
 warn_weak_admin_password() {
   _wwp_admin=$(nut_stored_word "$ADMIN_PASSWORD")
   if [ "${#_wwp_admin}" -lt "$PASSWORD_MIN_LENGTH" ]; then
-    printf 'level=warn msg="ADMIN_PASSWORD is weak (<%d chars). It guards upsd set/FSD actions; use a longer value or unset it to auto-generate a strong one."\n' \
-      "$PASSWORD_MIN_LENGTH" >&2
+    printf 'level=warn msg="%s is weak (<%d chars). It guards upsd set/FSD actions; use a longer value or unset it to auto-generate a strong one."\n' \
+      "${ADMIN_PASSWORD_NAME:-ADMIN_PASSWORD}" "$PASSWORD_MIN_LENGTH" >&2
   fi
   case "$ADMIN_PASSWORD" in
     *[[:space:]]*)
-      printf 'level=warn msg="ADMIN_PASSWORD contains whitespace; the bundled NUT clients send PASSWORD unquoted, so a client that does not quote it will fail to authenticate" var=ADMIN_PASSWORD\n' >&2
+      printf 'level=warn msg="%s contains whitespace; the bundled NUT clients send PASSWORD unquoted, so a client that does not quote it will fail to authenticate" var=%s\n' \
+        "${ADMIN_PASSWORD_NAME:-ADMIN_PASSWORD}" "${ADMIN_PASSWORD_NAME:-ADMIN_PASSWORD}" >&2
       ;;
   esac
 }

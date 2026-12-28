@@ -300,6 +300,10 @@ _dispatch_check() {
 
 _check() {
   _row_var="$1"
+  # A password from a file is told by the variable that names the file.
+  case "$1" in
+    *_PASSWORD) eval "_row_var=\${$1_NAME:-$1}" ;;
+  esac
   _row_value="$2"
   shift 2
   for _row_check in "$@"; do
