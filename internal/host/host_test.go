@@ -60,6 +60,29 @@ func TestAProgramsEndAndCode(t *testing.T) {
 	}
 }
 
+func TestAKillEndsWhatTheProgramStarted(t *testing.T) {
+	h := newHost(&buffer{})
+	left := filepath.Join(t.TempDir(), "left")
+	cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", `(while kill -0 $$ 2>/dev/null; do sleep 0.05; done; echo alone >"$1") & echo $! >"$1.pid"; wait`, "sh", left)
+	p, err := h.start(cmd, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if data, err := os.ReadFile(left + ".pid"); err == nil && len(data) > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	p.Signal(syscall.SIGKILL)
+	<-p.Done()
+	time.Sleep(300 * time.Millisecond)
+	if _, err := os.Stat(left); err == nil {
+		t.Error("the program's child outlived it")
+	}
+}
+
 func TestADriversWordsAreNoLogLinesOfOurs(t *testing.T) {
 	log := &buffer{}
 	h := newHost(log)

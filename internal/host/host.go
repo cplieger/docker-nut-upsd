@@ -142,13 +142,21 @@ func (p *process) Done() <-chan struct{} { return p.done }
 func (p *process) Code() int             { return p.code }
 
 // Signal cannot reach another program: until Wait has returned, the number
-// belongs to this one, and os.Process knows when it has.
-func (p *process) Signal(s os.Signal) { _ = p.cmd.Process.Signal(s) }
+// belongs to this one, and os.Process knows when it has. SIGKILL also ends what
+// the program started: upsmon's own child, left alone, reports its parent's
+// death as an event.
+func (p *process) Signal(s os.Signal) {
+	if s == syscall.SIGKILL && p.cmd.Process.Signal(syscall.Signal(0)) == nil {
+		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	}
+	_ = p.cmd.Process.Signal(s)
+}
 
 // start runs cmd. With a name each line it writes becomes a log line of ours,
 // because a driver repeats texts of the device, which could look like one.
 func (h *Host) start(cmd *exec.Cmd, name string) (lead.Process, error) {
 	cmd.Env = append(environment(), cmd.Env...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 	if name != "" {
 		w := h.lines(name)
