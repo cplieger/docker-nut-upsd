@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
@@ -14,7 +15,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -40,8 +40,6 @@ type Host struct {
 	Exporter      func() (*exec.Cmd, error)
 	ExporterReady func() bool
 	Log           *slog.Logger
-
-	upsmon *exec.Cmd
 }
 
 const usbDevices = "/dev/bus/usb"
@@ -63,8 +61,7 @@ func (h *Host) StartUpsd() (lead.Process, error) {
 // StartUpsmon runs NUT's monitor. Its lines go out as they come, since the
 // alert rules read them.
 func (h *Host) StartUpsmon() (lead.Process, error) {
-	h.upsmon = exec.CommandContext(h.Life, "/usr/sbin/upsmon", "-F")
-	return h.start(h.upsmon, "")
+	return h.start(exec.CommandContext(h.Life, "/usr/sbin/upsmon", "-F"), "")
 }
 
 // StartExporter runs the metrics exporter.
@@ -92,44 +89,12 @@ func (h *Host) DriverServes(name string) bool {
 }
 
 // StopUpsmon asks upsmon's working half to end. The other half, our child, ends
-// with it. "upsmon -c stop" would take the number from a file that the user nut
-// may write.
-func (h *Host) StopUpsmon() error {
-	parent := h.upsmon.Process.Pid
-	for _, pid := range children("/proc", parent, "upsmon") {
-		half, err := os.FindProcess(pid)
-		if err != nil {
-			return err
-		}
-		// The handle stays with one process, so this look decides whose it is.
-		if slices.Contains(children("/proc", parent, "upsmon"), pid) {
-			return half.Signal(syscall.SIGTERM)
-		}
+// with it. Its number stands in a file that only root can write.
+func (*Host) StopUpsmon(ctx context.Context) error {
+	if out, err := output(ctx, "/usr/sbin/upsmon", "-c", "stop"); err != nil {
+		return fmt.Errorf("%w: %s", err, out)
 	}
-	return errors.New("its working half is gone")
-}
-
-// children lists the children of parent that are called name.
-func children(proc string, parent int, name string) (pids []int) {
-	files, _ := filepath.Glob(proc + "/[0-9]*/stat")
-	for _, file := range files {
-		stat, err := os.ReadFile(file)
-		if err != nil {
-			continue
-		}
-		// "7 (name) S 1 ...", and the name can hold brackets and spaces (proc(5)).
-		open, shut := bytes.IndexByte(stat, '('), bytes.LastIndexByte(stat, ')')
-		if open < 0 || shut < open || string(stat[open+1:shut]) != name {
-			continue
-		}
-		if fields := bytes.Fields(stat[shut+1:]); len(fields) < 2 || string(fields[1]) != strconv.Itoa(parent) {
-			continue
-		}
-		if pid, err := strconv.Atoi(filepath.Base(filepath.Dir(file))); err == nil {
-			pids = append(pids, pid)
-		}
-	}
-	return pids
+	return nil
 }
 
 // UpsdAnswers reports whether upsd speaks its protocol, whatever it knows of
@@ -231,15 +196,12 @@ func exitCode(s *os.ProcessState) int {
 	return s.ExitCode()
 }
 
-// environment is ours without the passwords, which no part of NUT reads there.
+// environment is ours without the two passwords, which no part of NUT reads
+// there. An operator's own NOTIFYCMD can need the rest.
 func environment() []string {
-	var env []string
-	for _, v := range os.Environ() {
-		if name, _, _ := strings.Cut(v, "="); !strings.HasSuffix(name, "_PASSWORD") {
-			env = append(env, v)
-		}
-	}
-	return env
+	return slices.DeleteFunc(os.Environ(), func(v string) bool {
+		return strings.HasPrefix(v, "API_PASSWORD=") || strings.HasPrefix(v, "ADMIN_PASSWORD=")
+	})
 }
 
 // lines logs what is written to it, line by line.

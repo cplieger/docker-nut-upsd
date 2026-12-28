@@ -50,7 +50,7 @@ func (l *Lead) patience(restarts int) time.Duration {
 }
 
 // restartDriver ends the driver and starts it again. It does nothing while the
-// host powers off: the driver has to tell the UPS to cut the power then.
+// host powers off.
 func (l *Lead) restartDriver(ctx context.Context, attempt int) bool {
 	s := l.Settings
 	if l.standDown() {
@@ -79,10 +79,12 @@ func (l *Lead) restartDriver(ctx context.Context, attempt int) bool {
 	return true
 }
 
+// poweringOff reports whether upsmon powers the host off. It leaves its flag
+// after every forced shutdown, also after one that powers nothing off.
+func (l *Lead) poweringOff() bool { return l.Settings.PowerOffHost && l.System.PoweringOff() }
+
 func (l *Lead) standDown() bool {
-	// upsmon leaves its flag after every forced shutdown, also after one that
-	// powers nothing off.
-	if !l.Settings.PowerOffHost || !l.System.PoweringOff() {
+	if !l.poweringOff() {
 		return false
 	}
 	l.Log.Warn("comms watchdog standing down; forced shutdown (killpower) in progress", "ups", l.Settings.UPSName)

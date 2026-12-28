@@ -107,7 +107,7 @@ func set[T any](m *machine, v *T, to T) {
 	*v = to
 }
 
-func (m *machine) StopUpsmon() error {
+func (m *machine) StopUpsmon(context.Context) error {
 	m.note("ask upsmon")
 	if !m.noMonitor {
 		m.program("upsmon").exit(1)
@@ -223,14 +223,32 @@ func TestStopEndsWithinDockersLimit(t *testing.T) {
 
 func TestStopLetsThePowerOffFinish(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		r := begin(t, &machine{noMonitor: true, powering: true}, map[string]string{"SHUTDOWN_ON_BATTERY_CRITICAL": "true"})
+		r := begin(t, &machine{noMonitor: true}, map[string]string{"SHUTDOWN_ON_BATTERY_CRITICAL": "true"})
 		r.stop()
-		after(9 * time.Second)
+		after(2 * time.Second)
+		set(r.machine, &r.powering, true) // upsmon was in its last seconds before the power-off
+		after(7 * time.Second)
 		if p := r.program("upsmon"); ended(p) {
 			t.Fatal("upsmon was ended while it powers the host off")
 		}
 		r.program("upsmon").exit(0)
 		r.ends(t, 0)
+	})
+}
+
+func TestAnotherUpsdStopsTheStart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m := &machine{}
+		m.prepare = func(p *program) {
+			if p.name == "driver ups" {
+				m.start("upsd") // somebody else's
+			}
+		}
+		r := begin(t, m, nil)
+		r.ends(t, 1)
+		if !strings.Contains(r.log.String(), "another upsd answers") || m.count("upsd") != 1 {
+			t.Errorf("ours was started beside another upsd; log:\n%s", r.log)
+		}
 	})
 }
 

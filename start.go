@@ -110,7 +110,7 @@ func clean(ctx context.Context, stateDir string, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	for _, path := range append(pids, powerdownFlag) {
+	for _, path := range append(pids, upsmonPID, powerdownFlag) {
 		if was, err := secret.Withdraw(path); err != nil {
 			return fmt.Errorf("a file of the last run cannot be removed: %w", err)
 		} else if was {

@@ -36,6 +36,8 @@ const (
 	rootDir = "/var/run/nut-secrets"
 	// powerdownFlag is what upsmon leaves when it shuts the host down.
 	powerdownFlag = rootDir + "/killpower"
+	// upsmonPID is where upsmon writes its number, before it gives up root.
+	upsmonPID = "/var/run/upsmon.pid"
 
 	// The names upsmon calls us by. An operator's own upsmon.conf names them too.
 	notifyName   = "nut-notify.sh"

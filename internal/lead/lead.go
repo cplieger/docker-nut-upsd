@@ -33,7 +33,7 @@ type System interface {
 	DriverServes(name string) bool
 	// StopUpsmon asks upsmon to end. Its own parent process, which we started,
 	// takes no signal for it.
-	StopUpsmon() error
+	StopUpsmon(ctx context.Context) error
 	// UpsdAnswers reports whether upsd speaks NUT's protocol, and Fresh whether
 	// it has current data of the UPS as well.
 	UpsdAnswers(ctx context.Context) bool
@@ -122,6 +122,10 @@ func (l *Lead) Run(ctx context.Context) int {
 		if !l.firstStart(ctx, name) {
 			return failed(ctx)
 		}
+	}
+	if l.System.UpsdAnswers(ctx) {
+		l.Log.Error("another upsd answers at the address of ours. Set API_ADDRESS or API_PORT to one that is free")
+		return 1
 	}
 	p.upsd, ok = l.begin(ctx, "upsd", l.System.StartUpsd, upsdStart, func() bool { return l.System.UpsdAnswers(ctx) })
 	if !ok {
@@ -288,18 +292,21 @@ func (l *Lead) stop(p parts) {
 	l.Log.Info("stopping NUT services")
 	ctx := context.Background()
 	if p.upsmon != nil && !ended(p.upsmon) {
-		if err := l.System.StopUpsmon(); err != nil {
+		limited, cancel := context.WithTimeout(ctx, stopLimit)
+		if err := l.System.StopUpsmon(limited); err != nil {
 			l.Log.Warn("upsmon stop failed", "err", err.Error())
-		}
-		limit := time.After(stopLimit)
-		if l.Settings.PowerOffHost && l.System.PoweringOff() {
-			limit = nil // upsmon's child is still asking the host to power off
 		}
 		select {
 		case <-p.upsmon.Done():
-		case <-limit:
-			p.upsmon.Signal(syscall.SIGKILL)
+		case <-limited.Done():
+			// While upsmon's child asks the host to power off, only Docker ends
+			// the wait.
+			if !l.poweringOff() {
+				p.upsmon.Signal(syscall.SIGKILL)
+			}
+			<-p.upsmon.Done()
 		}
+		cancel()
 	}
 	end(ctx, p.upsd, stopLimit)
 	l.mu.Lock()
