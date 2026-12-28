@@ -19,7 +19,7 @@ The container refuses to start when a value would break a NUT config file. It re
 | `API_USER` | User name your NUT clients log in with. Letters, numbers, `_` and `-` | `monuser` |
 | `API_PASSWORD` | Password for `API_USER`. Use 12 characters or more. No `"`, `\` or `#` | `secret` |
 | `API_PASSWORD_FILE` | Path of a file inside the container that holds the password, such as [a Docker secret](https://github.com/cplieger/docs/blob/main/docs/hardening.md#secrets-in-files). Put it in the compose file in place of the `API_PASSWORD` line | Unset |
-| `ADMIN_PASSWORD` | Password for the `admin` account, which can run UPS commands. When unset, one is generated and kept until the container is recreated | Random |
+| `ADMIN_PASSWORD` | Password for the `admin` account, which can run UPS commands. With neither this nor `ADMIN_PASSWORD_FILE`, one is generated and kept until the container is recreated | Random |
 | `ADMIN_PASSWORD_FILE` | The same for `ADMIN_PASSWORD` | Unset |
 | `API_TLS` | Offer TLS encryption to clients that ask for it | `true` |
 | `LOWBATT_PERCENT` | Battery percentage at which the UPS counts as low. `0` turns this threshold off | Hardware default |
@@ -49,10 +49,10 @@ The container refuses to start when a value would break a NUT config file. It re
 - `UPS_DESC` also refuses control bytes. NUT itself drops any byte outside ASCII 0x20 to 0x7F and prints one warning per dropped byte.
 - `API_USER` is at most 510 bytes. It cannot be `admin` or `local_upsmon`, because the server reserves both names.
 - `API_PASSWORD` and `ADMIN_PASSWORD` refuse `"`, `\` and `#`, because NUT's config parser would change the password. They are at most 501 bytes, and a value that NUT would store as an empty word is refused.
-- `API_PASSWORD_FILE` and `ADMIN_PASSWORD_FILE` decide alone once they are set, and the variable without `_FILE` is ignored with a warning. The file holds the password alone, on one line. A file that is missing, unreadable, blank, larger than 4096 bytes or not plain text stops the start, and one that everyone can read is a warning.
+- `API_PASSWORD_FILE` and `ADMIN_PASSWORD_FILE` decide alone once they are set, and the variable without `_FILE` is ignored with a warning. The file holds the password alone, on one line, with or without a line ending. A file that is missing, unreadable, blank, larger than 4096 bytes or not plain text stops the start, and one that everyone can read is a warning.
 - The container logs a warning for a password shorter than 12 characters. The default `secret` gets that warning too.
 - A password with spaces is accepted with a warning. Only a client that quotes the password, as the NUT network protocol allows, can then log in. The NUT clients in this image send it unquoted.
-- When `ADMIN_PASSWORD` is unset, the container generates one and keeps it for later restarts. A recreate of the container generates a new one. Run `docker exec nut-upsd cat /var/run/nut-secrets/admin_password` to read it. A mounted `upsd.users.user` owns the `admin` account instead.
+- When neither `ADMIN_PASSWORD` nor `ADMIN_PASSWORD_FILE` is set, the container generates one and keeps it for later restarts. A recreate of the container generates a new one. Run `docker exec nut-upsd cat /var/run/nut-secrets/admin_password` to read it. A mounted `upsd.users.user` owns the `admin` account instead.
 
 ## Accounts the server creates
 

@@ -56,6 +56,12 @@ API_PASSWORD=envpass
 load
 [ "$RC$GOT" = '0filepassx API_PASSWORD_FILE' ] && printf '%s' "$LOG" | grep -q 'level=warn msg="API_PASSWORD is ignored' \
   && ok 'the file wins over the variable, with a warning' || no 'the file wins over the variable' "rc=$RC got=$GOT log=$LOG"
+got=$(
+  export API_PASSWORD
+  load_password_file API_PASSWORD 2>/dev/null
+  env | grep -c filepass
+)
+[ "$got" = 0 ] && ok 'the password from the file is in no child' || no 'the password from the file is in no child' "found $got times"
 
 API_PASSWORD=''
 for want in '600 0' '640 0' '644 1' '604 1'; do

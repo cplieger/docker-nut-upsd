@@ -97,12 +97,12 @@ func TestShutdownLetsAnInFlightScrapeFinishWithinTheOpsGrace(t *testing.T) {
 	stopped := time.Now()
 	stop()
 	waitListenerClosed(t, addr)
+	if took := time.Since(stopped); took > opsGrace/2 {
+		t.Skipf("this machine took %v to begin the stop, so too little of the %v grace is left for the scrape", took.Round(time.Millisecond), opsGrace)
+	}
 	release()
 
 	got := <-scrape
-	if took := time.Since(stopped); took >= opsGrace {
-		t.Skipf("this machine took %v for the scrape, longer than the grace of %v it has to finish within", took.Round(time.Millisecond), opsGrace)
-	}
 	if got.code != http.StatusOK || !got.whole || !strings.Contains(got.body, "nut_upsd_upsd_up 1\n") {
 		t.Errorf("in-flight scrape = %d, whole %v, %d bytes, want a whole 200 with nut_upsd_upsd_up 1", got.code, got.whole, len(got.body))
 	}

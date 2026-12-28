@@ -172,6 +172,9 @@ load_password_file() {
         "$(log_value "$_lpf_file")" "$_lpf_mode" >&2
       ;;
   esac
+  # A variable of the environment stays exported when it gets a new value, and every
+  # child would see the password then.
+  unset "$_lpf_var"
   eval "$_lpf_var=\$_lpf_pw ${_lpf_var}_NAME=${_lpf_var}_FILE"
 }
 

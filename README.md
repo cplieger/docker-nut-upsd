@@ -92,7 +92,7 @@ Settings are environment variables in `compose.yaml`. The container reads them a
 | `UPS_PORT` | `auto` for USB, a device node such as `/dev/ttyUSB0` for serial, or `host[:port]` for a network UPS | `auto` |
 | `API_USER` | User name your NUT clients log in with. Letters, numbers, `_` and `-` | `monuser` |
 | `API_PASSWORD` | Password for `API_USER`. Use 12 characters or more. No `"`, `\` or `#`. To read it from a secret file, set `API_PASSWORD_FILE` instead | `secret` |
-| `ADMIN_PASSWORD` | Password for the `admin` account, which can run UPS commands. When unset, one is generated and kept until the container is recreated. `ADMIN_PASSWORD_FILE` reads it from a secret file | Random |
+| `ADMIN_PASSWORD` | Password for the `admin` account, which can run UPS commands. To read it from a secret file, set `ADMIN_PASSWORD_FILE` instead. With neither, one is generated and kept until the container is recreated | Random |
 | `API_TLS` | Offer TLS encryption to clients that ask for it | `true` |
 | `LOWBATT_PERCENT` | Battery percentage at which the UPS counts as low. `0` turns this threshold off | Hardware default |
 | `LOWBATT_RUNTIME` | Seconds of runtime left at which the UPS counts as low. `0` turns this threshold off | Hardware default |
