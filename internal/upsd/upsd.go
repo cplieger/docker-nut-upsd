@@ -15,7 +15,8 @@ import (
 var ErrNoData = errors.New("upsd has no usable data for the UPS")
 
 const (
-	upsdTimeout = 3 * time.Second
+	// Timeout bounds one question to upsd.
+	Timeout = 3 * time.Second
 	// maxVarLines bounds one LIST VAR answer; a driver reports well under 200.
 	maxVarLines = 4096
 	maxLineLen  = 4096
@@ -51,7 +52,7 @@ func (c Client) Status(ctx context.Context) error {
 // exchange sends one command on a fresh connection, reads its answer with
 // read, and logs out after a well-formed one.
 func (c Client) exchange(ctx context.Context, cmd string, read func(*bufio.Reader) error) error {
-	ctx, cancel := context.WithTimeout(ctx, upsdTimeout)
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
 	var d net.Dialer
 	conn, err := d.DialContext(ctx, "tcp", c.Addr)

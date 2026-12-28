@@ -82,8 +82,8 @@ func TestLoadTakes(t *testing.T) {
 	if got := s.UpsdAddr(); got != "[::1]:3493" {
 		t.Errorf("upsd is asked at %s, want loopback", got)
 	}
-	if s.MetricsAddress != "::" || s.NeedsUSB() {
-		t.Errorf("metrics at %q, USB %v; want API_ADDRESS and none", s.MetricsAddress, s.NeedsUSB())
+	if s.MetricsAddress != "::" || NeedsUSB(s.UPSDriver, s.UPSPort) {
+		t.Errorf("metrics at %q, want API_ADDRESS; a network driver needs no USB", s.MetricsAddress)
 	}
 	if s.APIPassword.Value.Reveal() != "secret" || s.AdminPassword.Value.Reveal() != "" {
 		t.Error("an empty password is not the one that was left out")
@@ -109,9 +109,8 @@ func TestNeedsUSB(t *testing.T) {
 		{"nutdrv_qx", "/dev/ttyS0", false},
 		{"apcupsd-ups", "192.0.2.5", false},
 	} {
-		s, err := load(t, map[string]string{"UPS_DRIVER": tt.driver, "UPS_PORT": tt.port})
-		if err != nil || s.NeedsUSB() != tt.want {
-			t.Errorf("%s at %s: %v, %v; want %v", tt.driver, tt.port, s, err, tt.want)
+		if got := NeedsUSB(tt.driver, tt.port); got != tt.want {
+			t.Errorf("%s at %s: %v, want %v", tt.driver, tt.port, got, tt.want)
 		}
 	}
 }
@@ -151,5 +150,13 @@ func TestWeak(t *testing.T) {
 		if got := s.APIPassword.Weak(); len(got) != want {
 			t.Errorf("%q is weak for %q, want %d reasons", value, got, want)
 		}
+	}
+}
+
+func TestWhere(t *testing.T) {
+	env := map[string]string{"UPS_NAME": "rack", "API_ADDRESS": "192.0.2.7", "API_PASSWORD_FILE": "/no/such/file"}
+	ups, addr, err := Where(func(k string) (string, bool) { v, ok := env[k]; return v, ok })
+	if ups != "rack" || addr != "192.0.2.7:3493" || err != nil {
+		t.Errorf("Where = %s at %s, %v", ups, addr, err)
 	}
 }

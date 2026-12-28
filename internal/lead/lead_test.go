@@ -155,7 +155,7 @@ func begin(t *testing.T, m *machine, env map[string]string) *run {
 	ctx, stop := context.WithCancel(t.Context())
 	r := &run{machine: m, stop: stop, code: make(chan int, 1), log: &bytes.Buffer{}}
 	r.lead = &Lead{
-		System: m, Settings: s, Drivers: []string{s.UPSName}, Tries: 1, Pause: 5 * time.Second,
+		System: m, Settings: s, Drivers: []string{s.UPSName}, Tries: 1, Pause: 5 * time.Second, USB: true,
 		Report: func(s State) { r.states = append(r.states, s) }, Log: slog.New(slog.NewTextHandler(r.log, nil)),
 	}
 	go func() { r.code <- r.lead.Run(ctx) }()

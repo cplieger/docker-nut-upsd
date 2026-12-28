@@ -2,12 +2,17 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"fmt"
+	"io"
 	"net"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/cplieger/docker-nut-upsd/internal/lead"
+	"github.com/cplieger/docker-nut-upsd/internal/upsd"
 	"github.com/cplieger/go/measure/v3"
 )
 
@@ -152,4 +157,37 @@ func gather(t *testing.T, e *exporter) map[string]float64 {
 		}
 	}
 	return out
+}
+
+func exporterAt(addr string, state *leadState, poweroff bool) *exporter {
+	return newExporter(upsd.Client{Addr: addr, UPS: "ups"}, state, poweroff)
+}
+
+// said is what the exporter knows once the leading program has said s.
+func said(s lead.State) *leadState {
+	l := &leadState{}
+	l.last.Store(&s)
+	return l
+}
+
+// begin runs the exporter for the UPS "ups" until ctx ends. ready closes once
+// it listens, and done gets how it ended.
+func begin(ctx context.Context, state *leadState, w io.Writer, args ...string) (ready <-chan struct{}, done <-chan error) {
+	up, end := make(chan struct{}), make(chan error, 1)
+	go func() {
+		end <- exporterRun(ctx, append([]string{"-ups", "ups"}, args...), state, func() { close(up) }, newLogger(w))
+	}()
+	return up, end
+}
+
+// listens waits until ready closes.
+func listens(t *testing.T, ready <-chan struct{}, done <-chan error) {
+	t.Helper()
+	select {
+	case <-ready:
+	case err := <-done:
+		t.Fatalf("the exporter ended before it listened: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the exporter does not listen after 5 seconds")
+	}
 }

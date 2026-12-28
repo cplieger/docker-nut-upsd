@@ -1,22 +1,18 @@
 package main
 
 import (
-	"errors"
-	"io/fs"
 	"math"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strconv"
-	"syscall"
 	"testing"
 	"time"
+
+	"github.com/cplieger/docker-nut-upsd/internal/lead"
 )
 
-func testExporter(t *testing.T, upsd *fakeUpsd, stateDir string) *exporter {
+func testExporter(t *testing.T, upsd *fakeUpsd) *exporter {
 	t.Helper()
-	return newExporter(upsdClient{addr: upsd.ln.Addr().String(), ups: "ups"},
-		wrapperState{dir: stateDir, proc: "/proc"}, false)
+	return exporterAt(upsd.ln.Addr().String(), &leadState{}, false)
 }
 
 // The flag names are NUT's ups.status words (docs/new-drivers.txt "Status
@@ -28,7 +24,7 @@ var nutFlags = []string{
 
 func TestEveryStatusFlagMapsToItsSeries(t *testing.T) {
 	upsd := newFakeUpsd(t, "ups")
-	exp := testExporter(t, upsd, t.TempDir())
+	exp := testExporter(t, upsd)
 	for _, flag := range nutFlags {
 		t.Run(flag, func(t *testing.T) {
 			upsd.set([][2]string{{"ups.status", flag}}, "")
@@ -86,7 +82,7 @@ func TestEveryVariableMapsToItsSeries(t *testing.T) {
 	}
 	upsd := newFakeUpsd(t, "ups")
 	upsd.set(vars, "")
-	got := gather(t, testExporter(t, upsd, t.TempDir()))
+	got := gather(t, testExporter(t, upsd))
 	for _, c := range cases {
 		v, ok := got[c.series]
 		if !ok || math.Abs(v-c.want) > 1e-9 {
@@ -99,7 +95,7 @@ func TestEveryVariableMapsToItsSeries(t *testing.T) {
 
 	t.Run("a variable the UPS does not report has no series", func(t *testing.T) {
 		upsd.set([][2]string{{"ups.status", "OL"}, {"battery.charge", "not a number"}}, "")
-		got := gather(t, testExporter(t, upsd, t.TempDir()))
+		got := gather(t, testExporter(t, upsd))
 		for _, name := range []string{"nut_upsd_battery_charge_ratio", "nut_upsd_ups_load_ratio"} {
 			if _, ok := got[name]; ok {
 				t.Errorf("%s is served with no numeric value from upsd", name)
@@ -111,7 +107,7 @@ func TestEveryVariableMapsToItsSeries(t *testing.T) {
 func TestStaleDataServesNoUPSState(t *testing.T) {
 	upsd := newFakeUpsd(t, "ups")
 	upsd.set(nil, "DATA-STALE")
-	got := gather(t, testExporter(t, upsd, t.TempDir()))
+	got := gather(t, testExporter(t, upsd))
 	if got["nut_upsd_upsd_up"] != 1 || got["nut_upsd_ups_data_fresh"] != 0 {
 		t.Errorf("stale data: upsd_up=%v ups_data_fresh=%v, want 1 and 0", got["nut_upsd_upsd_up"], got["nut_upsd_ups_data_fresh"])
 	}
@@ -133,7 +129,7 @@ func TestStaleDataServesNoUPSState(t *testing.T) {
 
 func TestFailedReadAfterFreshServesNoUPSState(t *testing.T) {
 	upsd := newFakeUpsd(t, "ups")
-	exp := testExporter(t, upsd, t.TempDir())
+	exp := testExporter(t, upsd)
 	upsd.set([][2]string{{"ups.status", "OL"}}, "")
 	if got := gather(t, exp); got["nut_upsd_ups_status|OL"] != 1 {
 		t.Fatalf("fresh data: ups_status{flag=\"OL\"} = %v, want 1", got["nut_upsd_ups_status|OL"])
@@ -152,7 +148,7 @@ func TestUnreachableUpsd(t *testing.T) {
 	ln := newFakeUpsd(t, "ups").ln
 	addr := ln.Addr().String()
 	_ = ln.Close()
-	exp := newExporter(upsdClient{addr: addr, ups: "ups"}, wrapperState{dir: t.TempDir(), proc: "/proc"}, false)
+	exp := exporterAt(addr, &leadState{}, false)
 	got := gather(t, exp)
 	if got["nut_upsd_upsd_up"] != 0 || got["nut_upsd_ups_data_fresh"] != 0 {
 		t.Errorf("closed port: upsd_up=%v ups_data_fresh=%v, want 0 and 0", got["nut_upsd_upsd_up"], got["nut_upsd_ups_data_fresh"])
@@ -162,7 +158,7 @@ func TestUnreachableUpsd(t *testing.T) {
 func TestFreshDataIsFresh(t *testing.T) {
 	upsd := newFakeUpsd(t, "ups")
 	upsd.set([][2]string{{"ups.status", "OL"}}, "")
-	got := gather(t, testExporter(t, upsd, t.TempDir()))
+	got := gather(t, testExporter(t, upsd))
 	if got["nut_upsd_upsd_up"] != 1 || got["nut_upsd_ups_data_fresh"] != 1 {
 		t.Errorf("fresh data: upsd_up=%v ups_data_fresh=%v, want 1 and 1", got["nut_upsd_upsd_up"], got["nut_upsd_ups_data_fresh"])
 	}
@@ -175,177 +171,35 @@ func writeState(t *testing.T, dir, name, value string) {
 	}
 }
 
-func TestDriverRestartsCountsTheWatchdogRecord(t *testing.T) {
+func TestSeriesOfTheLeadingProgram(t *testing.T) {
 	upsd := newFakeUpsd(t, "ups")
-	dir := t.TempDir()
-	exp := testExporter(t, upsd, dir)
-	if got := gather(t, exp)["nut_upsd_driver_restarts_total"]; got != 0 {
-		t.Errorf("no record: driver_restarts_total = %v, want 0", got)
-	}
-	writeState(t, dir, driverRestartsFile, "3")
-	if got := gather(t, exp)["nut_upsd_driver_restarts_total"]; got != 3 {
-		t.Errorf("record 3: driver_restarts_total = %v, want 3", got)
-	}
-	writeState(t, dir, driverRestartsFile, "garbage")
-	if got := gather(t, exp)["nut_upsd_driver_restarts_total"]; got != 0 {
-		t.Errorf("unreadable record: driver_restarts_total = %v, want 0", got)
-	}
-}
-
-func TestPoweroffPathSeries(t *testing.T) {
-	upsd := newFakeUpsd(t, "ups")
-	dir := t.TempDir()
-	exp := newExporter(upsdClient{addr: upsd.ln.Addr().String(), ups: "ups"}, wrapperState{dir: dir, proc: "/proc"}, true)
+	state := &leadState{}
+	exp := exporterAt(upsd.ln.Addr().String(), state, true)
 	got := gather(t, exp)
+	if v, ok := got["nut_upsd_driver_restarts_total"]; !ok || v != 0 {
+		t.Errorf("driver_restarts_total before any word = %v (present %v), want 0", v, ok)
+	}
 	if got["nut_upsd_host_poweroff_enabled"] != 1 {
-		t.Errorf("host_poweroff_enabled = %v, want 1", got["nut_upsd_host_poweroff_enabled"])
+		t.Error("host_poweroff_enabled is not 1 with -host-poweroff")
 	}
-	if _, ok := got["nut_upsd_poweroff_path_ok"]; ok {
-		t.Error("poweroff_path_ok is served before any probe ran")
+	for _, name := range []string{"nut_upsd_upsmon_parent_alive", "nut_upsd_poweroff_path_ok", "nut_upsd_poweroff_path_probe_timestamp_seconds"} {
+		if v, ok := got[name]; ok {
+			t.Errorf("%s = %v before anybody knows, want no series", name, v)
+		}
 	}
-	writeState(t, dir, poweroffPathFile, "0")
-	at := time.Unix(1_800_000_000, 0)
-	if err := os.Chtimes(filepath.Join(dir, poweroffPathFile), at, at); err != nil {
-		t.Fatal(err)
-	}
+
+	yes, no := true, false
+	state.last.Store(&lead.State{DriverRestarts: 3, Upsmon: &yes, PowerOffPath: &no, PowerOffAsked: time.Unix(1_800_000_000, 0)})
 	got = gather(t, exp)
-	if v, ok := got["nut_upsd_poweroff_path_ok"]; !ok || v != 0 {
-		t.Errorf("broken probe: poweroff_path_ok = %v (present %v), want 0", v, ok)
-	}
-	if v := got["nut_upsd_poweroff_path_probe_timestamp_seconds"]; v != 1_800_000_000 {
-		t.Errorf("probe timestamp = %v, want 1800000000", v)
-	}
-	writeState(t, dir, poweroffPathFile, "1")
-	if v := gather(t, exp)["nut_upsd_poweroff_path_ok"]; v != 1 {
-		t.Errorf("good probe: poweroff_path_ok = %v, want 1", v)
-	}
-	disabled := newExporter(upsdClient{addr: upsd.ln.Addr().String(), ups: "ups"}, wrapperState{dir: t.TempDir(), proc: "/proc"}, false)
-	if v, ok := gather(t, disabled)["nut_upsd_host_poweroff_enabled"]; !ok || v != 0 {
-		t.Errorf("host poweroff off: host_poweroff_enabled = %v (present %v), want 0", v, ok)
-	}
-}
-
-// TestHelperProcess is the child startNamed runs: it blocks until killed. It
-// does nothing in a normal test run.
-func TestHelperProcess(t *testing.T) {
-	if os.Getenv("NUT_EXPORTER_TEST_HELPER") != "block" {
-		return
-	}
-	time.Sleep(time.Minute)
-	os.Exit(0)
-}
-
-// startNamed runs a copy of this test binary named name, blocked in
-// TestHelperProcess, so the kernel's comm for the process is name. A copy of a
-// system tool is not used: a multicall coreutils exits at once under a name
-// it does not know.
-func startNamed(t *testing.T, name string) *exec.Cmd {
-	t.Helper()
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
-	src, err := os.ReadFile(self)
-	if err != nil {
-		t.Fatal(err)
-	}
-	bin := filepath.Join(t.TempDir(), name)
-	syscall.ForkLock.RLock()
-	err = os.WriteFile(bin, src, 0o755)
-	syscall.ForkLock.RUnlock()
-	if err != nil {
-		t.Fatal(err)
-	}
-	cmd := exec.Command(bin, "-test.run=^TestHelperProcess$")
-	cmd.Env = append(os.Environ(), "NUT_EXPORTER_TEST_HELPER=block")
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
-	return cmd
-}
-
-func TestUpsmonParentAlive(t *testing.T) {
-	upsd := newFakeUpsd(t, "ups")
-	dir := t.TempDir()
-	exp := testExporter(t, upsd, dir)
-	parent := func() (float64, bool) {
-		v, served := gather(t, exp)["nut_upsd_upsmon_parent_alive"]
-		return v, served
-	}
-	wantDead := func(name string) {
-		t.Helper()
-		if got, served := parent(); !served || got != 0 {
-			t.Errorf("%s: upsmon_parent_alive = %v (served %v), want 0", name, got, served)
-		}
-	}
-
-	if got, served := parent(); served {
-		t.Errorf("no PID recorded: upsmon_parent_alive = %v, want no series", got)
-	}
-	writeState(t, dir, upsmonPIDFile, "not-a-pid")
-	wantDead("PID file holds no PID")
-
-	upsmon := startNamed(t, "upsmon")
-	writeState(t, dir, upsmonPIDFile, strconv.Itoa(upsmon.Process.Pid))
-	// The first scrape can land before the child reads as a running upsmon,
-	// seen under -race on a loaded host, so it gets a bounded wait.
-	deadline := time.Now().Add(5 * time.Second)
-	got, served := parent()
-	for (!served || got != 1) && time.Now().Before(deadline) {
-		time.Sleep(20 * time.Millisecond)
-		got, served = parent()
-	}
-	if !served || got != 1 {
-		stat, err := os.ReadFile("/proc/" + strconv.Itoa(upsmon.Process.Pid) + "/stat")
-		t.Errorf("running upsmon: upsmon_parent_alive = %v (served %v), want 1 (stat %q, %v)", got, served, stat, err)
-	}
-
-	other := startNamed(t, "notupsmon")
-	writeState(t, dir, upsmonPIDFile, strconv.Itoa(other.Process.Pid))
-	wantDead("PID of another program")
-
-	writeState(t, dir, upsmonPIDFile, strconv.Itoa(upsmon.Process.Pid))
-	if err := upsmon.Process.Signal(syscall.SIGKILL); err != nil {
-		t.Fatal(err)
-	}
-	deadline = time.Now().Add(5 * time.Second)
-	for {
-		stat, err := os.ReadFile("/proc/" + strconv.Itoa(upsmon.Process.Pid) + "/stat")
-		if _, state, ok := parseProcStat(stat); err == nil && ok && state == 'Z' {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the killed upsmon never became a zombie")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	wantDead("unreaped upsmon")
-
-	_ = upsmon.Wait()
-	if _, err := os.Stat("/proc/" + strconv.Itoa(upsmon.Process.Pid)); !errors.Is(err, fs.ErrNotExist) {
-		t.Fatalf("the reaped upsmon's /proc entry is still there: %v", err)
-	}
-	wantDead("reaped upsmon")
-}
-
-func TestParseProcStat(t *testing.T) {
-	for _, c := range []struct {
-		stat, comm string
-		state      byte
-		ok         bool
-	}{
-		{"42 (upsmon) S 1 42", "upsmon", 'S', true},
-		{"42 (a) b) Z 1 42", "a) b", 'Z', true},
-		{"42 upsmon S", "", 0, false},
-		{"42 (upsmon)", "", 0, false},
+	for name, want := range map[string]float64{
+		"nut_upsd_driver_restarts_total": 3, "nut_upsd_upsmon_parent_alive": 1,
+		"nut_upsd_poweroff_path_ok": 0, "nut_upsd_poweroff_path_probe_timestamp_seconds": 1_800_000_000,
 	} {
-		comm, state, ok := parseProcStat([]byte(c.stat))
-		if comm != c.comm || state != c.state || ok != c.ok {
-			t.Errorf("parseProcStat(%q) = %q, %q, %v; want %q, %q, %v", c.stat, comm, state, ok, c.comm, c.state, c.ok)
+		if v, ok := got[name]; !ok || v != want {
+			t.Errorf("%s = %v (present %v), want %v", name, v, ok, want)
 		}
+	}
+	if v := gather(t, exporterAt(upsd.ln.Addr().String(), state, false))["nut_upsd_host_poweroff_enabled"]; v != 0 {
+		t.Errorf("host_poweroff_enabled without -host-poweroff = %v, want 0", v)
 	}
 }

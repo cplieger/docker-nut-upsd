@@ -107,7 +107,7 @@ func (s *Settings) judge() error {
 		// upsmon calls an on-battery UPS critical as soon as one poll is late,
 		// which powers the host off during a short mains dip.
 		return errors.New("DEADTIME must be at least the larger of POLLFREQ and POLLFREQALERT")
-	case s.transport() == network && (s.UPSPort == "auto" || strings.HasPrefix(s.UPSPort, "/dev/")):
+	case transportOf(s.UPSDriver) == network && (s.UPSPort == "auto" || strings.HasPrefix(s.UPSPort, "/dev/")):
 		return errors.New("UPS_PORT must be host or host:port for a network driver")
 	case s.MetricsPort == s.APIPort:
 		return errors.New("METRICS_PORT must differ from API_PORT")
@@ -122,15 +122,25 @@ const LocalUser = "local_upsmon"
 
 // UpsdAddr is where the image's own programs reach upsd: at the address it
 // listens on, or over loopback when it listens on every one.
-func (s *Settings) UpsdAddr() string {
-	host := s.APIAddress
+func (s *Settings) UpsdAddr() string { return upsdAddr(s.APIAddress, s.APIPort) }
+
+func upsdAddr(host string, port int) string {
 	switch host {
 	case "0.0.0.0":
 		host = "127.0.0.1"
 	case "::":
 		host = "::1"
 	}
-	return net.JoinHostPort(host, strconv.Itoa(s.APIPort))
+	return net.JoinHostPort(host, strconv.Itoa(port))
+}
+
+// Where reads only which UPS to ask for and at what address, for the
+// healthcheck.
+func Where(lookup func(string) (string, bool)) (ups, addr string, err error) {
+	r := reader{env: envx.Source{Lookup: lookup}}
+	ups = r.text("UPS_NAME", "ups", identifier...)
+	addr = upsdAddr(r.text("API_ADDRESS", "0.0.0.0", append(bareWord, noBrackets)...), r.whole("API_PORT", 3493, 1, maxPort))
+	return ups, addr, r.err
 }
 
 type transport int
@@ -141,10 +151,10 @@ const (
 	network
 )
 
-// transport is how the driver reaches the UPS, by the lists of NUT 2.8.5's
+// transportOf is how a driver reaches its UPS, by the lists of NUT 2.8.5's
 // drivers/Makefile.am.
-func (s *Settings) transport() transport {
-	switch s.UPSDriver {
+func transportOf(driver string) transport {
+	switch driver {
 	case "snmp-ups", "apcupsd-ups":
 		return network
 	case "usbhid-ups", "blazer_usb", "tripplite_usb", "bcmxcp_usb", "richcomm_usb", "riello_usb", "powervar_cx_usb", "nutdrv_atcl_usb":
@@ -153,10 +163,10 @@ func (s *Settings) transport() transport {
 	return other
 }
 
-// NeedsUSB reports whether the driver opens a device under /dev/bus/usb.
-func (s *Settings) NeedsUSB() bool {
-	return s.transport() == usb ||
-		s.transport() == other && (s.UPSPort == "auto" || strings.HasPrefix(s.UPSPort, "/dev/bus/usb/"))
+// NeedsUSB reports whether driver opens a device under /dev/bus/usb for port.
+func NeedsUSB(driver, port string) bool {
+	t := transportOf(driver)
+	return t == usb || t == other && (port == "auto" || strings.HasPrefix(port, "/dev/bus/usb/"))
 }
 
 const (

@@ -69,6 +69,8 @@ type Lead struct {
 	// between two tries, as ups.conf says.
 	Tries int
 	Pause time.Duration
+	// USB says that a driver opens a USB device.
+	USB bool
 	// Report gets every change of the state, one at a time.
 	Report func(State)
 	Log    *slog.Logger
@@ -121,6 +123,7 @@ func (l *Lead) Run(ctx context.Context) int {
 	if !ok {
 		return l.failed(ctx)
 	}
+	l.Log.Info("starting upsmon") // an alert rule waits for these words
 	upsmon, err := l.System.StartUpsmon()
 	if err != nil {
 		l.Log.Error("upsmon cannot start", "err", err.Error())
@@ -220,7 +223,7 @@ func (l *Lead) firstStart(ctx context.Context, name string) bool {
 }
 
 func (l *Lead) startDriver(ctx context.Context, name string) bool {
-	if l.Settings.NeedsUSB() {
+	if l.USB {
 		if err := l.System.ShareUSB(); err != nil {
 			l.Log.Warn("cannot give the USB devices to the group nut, so the driver may not open the UPS", "err", err.Error())
 		}

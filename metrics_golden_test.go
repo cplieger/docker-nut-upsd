@@ -8,10 +8,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cplieger/docker-nut-upsd/internal/lead"
 )
 
 const (
@@ -53,15 +54,8 @@ func TestMetricsExpositionMatchesGolden(t *testing.T) {
 	upsd := newFakeUpsd(t, "ups")
 	upsd.set(vars, "")
 
-	dir := t.TempDir()
-	writeState(t, dir, driverRestartsFile, "3")
-	writeState(t, dir, poweroffPathFile, "1")
-	at := time.Unix(1_800_000_000, 0)
-	if err := os.Chtimes(filepath.Join(dir, poweroffPathFile), at, at); err != nil {
-		t.Fatal(err)
-	}
-	upsmon := startNamed(t, "upsmon")
-	writeState(t, dir, upsmonPIDFile, strconv.Itoa(upsmon.Process.Pid))
+	yes := true
+	state := said(lead.State{DriverRestarts: 3, Upsmon: &yes, PowerOffPath: &yes, PowerOffAsked: time.Unix(1_800_000_000, 0)})
 
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -70,10 +64,7 @@ func TestMetricsExpositionMatchesGolden(t *testing.T) {
 	addr := probe.Addr().String()
 	_ = probe.Close()
 	ctx, cancel := context.WithCancel(t.Context())
-	done := make(chan error, 1)
-	go func() {
-		done <- run(ctx, []string{"-listen", addr, "-upsd", upsd.ln.Addr().String(), "-ups", "ups", "-state-dir", dir, "-host-poweroff"}, newLogger(io.Discard))
-	}()
+	ready, done := begin(ctx, state, io.Discard, "-listen", addr, "-upsd", upsd.ln.Addr().String(), "-host-poweroff")
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -83,18 +74,8 @@ func TestMetricsExpositionMatchesGolden(t *testing.T) {
 		}
 	})
 
-	// The child can read as a running upsmon only after the first scrape, seen
-	// under -race on a loaded host, so the scrape is retried until it does.
-	client := &http.Client{Timeout: 5 * time.Second}
-	var page []byte
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		page = scrapeMetrics(t, client, addr)
-		if bytes.Contains(page, []byte("\nnut_upsd_upsmon_parent_alive 1\n")) || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	listens(t, ready, done)
+	page := scrapeMetrics(t, &http.Client{Timeout: 5 * time.Second}, addr)
 	got := withoutRuntimeFamilies(t, page)
 
 	if os.Getenv("UPDATE_GOLDEN") == "1" {

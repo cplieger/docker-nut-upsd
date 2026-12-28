@@ -2,13 +2,12 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/cplieger/docker-nut-upsd/internal/lead"
 	"github.com/cplieger/go/apptest/alertrules"
 	"github.com/cplieger/go/measure/v3"
 )
@@ -30,7 +29,7 @@ func TestPromQLRules(t *testing.T) {
 	alertrules.CheckPromQL(t, "alerts", alertrules.PromQL{
 		Build: func(_ testing.TB, _ alertrules.ConditionRead) *measure.Registry {
 			upsd := newFakeUpsd(t, "ups")
-			exp := newExporter(upsdClient{addr: upsd.ln.Addr().String(), ups: "ups"}, wrapperState{dir: t.TempDir(), proc: "/proc"}, true)
+			exp := exporterAt(upsd.ln.Addr().String(), &leadState{}, true)
 			reg, err := buildRegistry(exp)
 			if err != nil {
 				t.Fatal(err)
@@ -82,8 +81,8 @@ func seriesNames(expr string) []string {
 }
 
 // exportedSeries builds the exporter the way run does and reads it over a
-// UPS that reports every flag and variable, with every wrapper state file
-// written, so every family has its samples. It returns each family's label
+// UPS that reports every flag and variable, with a leading program
+// that knows everything, so every family has its samples. It returns each family's label
 // values by label name.
 func exportedSeries(t *testing.T) map[string]map[string][]string {
 	t.Helper()
@@ -93,13 +92,8 @@ func exportedSeries(t *testing.T) map[string]map[string][]string {
 		vars = append(vars, [2]string{v.nut, "1"})
 	}
 	upsd.set(vars, "")
-	dir := t.TempDir()
-	for name, value := range map[string]string{driverRestartsFile: "1", poweroffPathFile: "1", upsmonPIDFile: "1"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(value+"\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	exp := newExporter(upsdClient{addr: upsd.ln.Addr().String(), ups: "ups"}, wrapperState{dir: dir, proc: "/proc"}, true)
+	yes := true
+	exp := exporterAt(upsd.ln.Addr().String(), said(lead.State{DriverRestarts: 1, Upsmon: &yes, PowerOffPath: &yes}), true)
 	families := make(map[string]map[string][]string)
 	for key := range gather(t, exp) {
 		name, labels, _ := strings.Cut(key, "|")
