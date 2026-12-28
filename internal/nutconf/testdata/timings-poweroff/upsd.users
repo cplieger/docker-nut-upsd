@@ -1,0 +1,13 @@
+[admin]
+    password = "admin-pass-1234"
+    actions = set
+    actions = fsd
+    instcmds = all
+
+[local_upsmon]
+    password = "local-pass-1234"
+    upsmon primary
+
+[monuser]
+    password = "secret"
+    upsmon secondary
