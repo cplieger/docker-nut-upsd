@@ -15,7 +15,7 @@
 #
 # Lint directives for this whole file, each against a stated guarantee:
 #   SC2015 - ok/no return 0 unconditionally, so `[ cond ] && ok || no` cannot mis-fire.
-#   SC2034 - ADMIN_PASSWORD_FILE and PASSWORD_* are inputs to code extracted
+#   SC2034 - ADMIN_PASSWORD_CACHE and PASSWORD_* are inputs to code extracted
 #     and sourced at runtime, so shellcheck cannot see the reads.
 #   SC1090/SC1091 - the sourced paths are produced by extraction, so there is
 #     nothing on disk for shellcheck to follow at lint time.
@@ -60,7 +60,7 @@ fi
 
 CACHE="$WORK/admin_password"
 ERR="$WORK/err.log"
-ADMIN_PASSWORD_FILE="$CACHE"
+ADMIN_PASSWORD_CACHE="$CACHE"
 
 # resolve <cache-content-writer...>: plants a cache, resolves, and leaves the
 # result in $PW / the log in $ERR. Returns the function's own status.

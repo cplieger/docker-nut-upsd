@@ -2,6 +2,8 @@
 
 [![Image Size](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/cplieger/docker-nut-upsd/badges/size.json)](https://github.com/cplieger/docker-nut-upsd/pkgs/container/docker-nut-upsd) [![Platforms](https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-blue)](https://github.com/cplieger/docker-nut-upsd/pkgs/container/docker-nut-upsd) [![base: Alpine](https://img.shields.io/badge/base-Alpine-0D597F?logo=alpinelinux)](https://github.com/cplieger/docker-nut-upsd/blob/main/Dockerfile) [![SBOM](https://img.shields.io/badge/SBOM-SPDX-1D4ED8)](https://github.com/cplieger/docker-nut-upsd/releases)
 
+This README may describe changes that are not released yet. For the newest stable release, follow the [README on the `main` branch](https://github.com/cplieger/docker-nut-upsd/blob/main/README.md).
+
 <!-- hub-overview BEGIN -->
 docker-nut-upsd runs Network UPS Tools (NUT) on the machine your UPS plugs into and shares the UPS with every machine on the same power. It has no web page.
 
@@ -36,7 +38,7 @@ The image is on GitHub Container Registry and on Docker Hub as `cplieger/docker-
 ```yaml
 services:
   nut-upsd:
-    image: ghcr.io/cplieger/docker-nut-upsd:latest
+    image: ghcr.io/cplieger/docker-nut-upsd:v3
     container_name: nut-upsd
     restart: unless-stopped
 
@@ -89,8 +91,8 @@ Settings are environment variables in `compose.yaml`. The container reads them a
 | `UPS_DRIVER` | NUT driver for your UPS model, from the [NUT hardware list](https://networkupstools.org/stable-hcl.html) | `usbhid-ups` |
 | `UPS_PORT` | `auto` for USB, a device node such as `/dev/ttyUSB0` for serial, or `host[:port]` for a network UPS | `auto` |
 | `API_USER` | User name your NUT clients log in with. Letters, numbers, `_` and `-` | `monuser` |
-| `API_PASSWORD` | Password for `API_USER`. Use 12 characters or more. No `"`, `\` or `#` | `secret` |
-| `ADMIN_PASSWORD` | Password for the `admin` account, which can run UPS commands. When unset, one is generated and kept until the container is recreated | Random |
+| `API_PASSWORD` | Password for `API_USER`. Use 12 characters or more. No `"`, `\` or `#`. To read it from a secret file, set `API_PASSWORD_FILE` instead | `secret` |
+| `ADMIN_PASSWORD` | Password for the `admin` account, which can run UPS commands. When unset, one is generated and kept until the container is recreated. `ADMIN_PASSWORD_FILE` reads it from a secret file | Random |
 | `API_TLS` | Offer TLS encryption to clients that ask for it | `true` |
 | `LOWBATT_PERCENT` | Battery percentage at which the UPS counts as low. `0` turns this threshold off | Hardware default |
 | `LOWBATT_RUNTIME` | Seconds of runtime left at which the UPS counts as low. `0` turns this threshold off | Hardware default |

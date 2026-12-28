@@ -368,8 +368,8 @@ CASES
 # --- 13. the documented and the validated inventories agree ----------------------
 #
 # docs/configuration.md's environment table is the operator-facing contract; the shipped
-# `_check <NAME>` rows, and the variables the exporter reads itself with
-# `os.Getenv`, are what actually gets validated. Documenting a new
+# `_check <NAME>` rows, the password files the entrypoint loads, and the variables the
+# exporter reads itself with `os.Getenv`, are what gets validated. Documenting a new
 # generated variable without adding its validation row, or retiring a row
 # while leaving the variable documented, puts an unchecked value into a NUT
 # config file with every other test green. Read both sides out of the tracked
@@ -383,6 +383,7 @@ sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p' "$REPO_ROOT/docs/configuration.md" 
   | sort -u >"$documented"
 {
   awk '/^[[:space:]]+_check(_optional)? [A-Z][A-Z0-9_]* / { print $2 }' "$ENTRYPOINT"
+  sed -n 's/^load_password_file \([A-Z_]*\) .*/\1_FILE/p' "$REPO_ROOT/entrypoint.sh"
   for go_file in "$REPO_ROOT"/*.go; do
     case "$go_file" in *_test.go) continue ;; esac
     sed -n 's/.*os\.Getenv("\([A-Z][A-Z0-9_]*\)").*/\1/p' "$go_file"

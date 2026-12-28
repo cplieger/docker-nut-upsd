@@ -82,6 +82,8 @@ fi
 # non-empty raw, so it would dodge the documented default and then fail
 # validation instead of defaulting. See validate.sh canonicalize_validated_values.
 canonicalize_validated_values
+load_password_file API_PASSWORD || exit 1
+load_password_file ADMIN_PASSWORD || exit 1
 
 # ---------------------------------------------------------------------------
 # Default configuration
