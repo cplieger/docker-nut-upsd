@@ -17,9 +17,9 @@ The container refuses to start when a value would break a NUT config file. It re
 | `UPS_DRIVER` | NUT driver for your UPS model, from the [NUT hardware list](https://networkupstools.org/stable-hcl.html) | `usbhid-ups` |
 | `UPS_PORT` | `auto` for USB, a device node such as `/dev/ttyUSB0` for serial, or `host[:port]` for a network UPS | `auto` |
 | `API_USER` | User name your NUT clients log in with. Letters, numbers, `_` and `-` | `monuser` |
-| `API_PASSWORD` | Password for `API_USER`. Use 12 characters or more. No `"`, `\` or `#` | `secret` |
+| `API_PASSWORD` | Password for `API_USER`. Use 12 characters or more. No `"`, `\` or `#`. To read it from a secret file, set `API_PASSWORD_FILE` instead | `secret` |
 | `API_PASSWORD_FILE` | Path of a file inside the container that holds the password, such as [a Docker secret](https://github.com/cplieger/docs/blob/main/docs/hardening.md#secrets-in-files). Put it in the compose file in place of the `API_PASSWORD` line | Unset |
-| `ADMIN_PASSWORD` | Password for the `admin` account, which can run UPS commands. With neither this nor `ADMIN_PASSWORD_FILE`, one is generated and kept until the container is recreated | Random |
+| `ADMIN_PASSWORD` | Password for the `admin` account, which can run UPS commands. To read it from a secret file, set `ADMIN_PASSWORD_FILE` instead. With neither, one is generated and kept until the container is recreated | Random |
 | `ADMIN_PASSWORD_FILE` | The same for `ADMIN_PASSWORD` | Unset |
 | `API_TLS` | Offer TLS encryption to clients that ask for it | `true` |
 | `LOWBATT_PERCENT` | Battery percentage at which the UPS counts as low. `0` turns this threshold off | Hardware default |
