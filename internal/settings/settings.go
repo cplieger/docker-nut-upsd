@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/cplieger/go/envx/v3"
-	"github.com/cplieger/go/masked"
+	"github.com/cplieger/go/core/envx"
+	"github.com/cplieger/go/core/masked"
 )
 
 // Settings are the judged settings of one start.

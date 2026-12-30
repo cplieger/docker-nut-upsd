@@ -25,7 +25,7 @@ import (
 	"github.com/cplieger/docker-nut-upsd/internal/secret"
 	"github.com/cplieger/docker-nut-upsd/internal/settings"
 	"github.com/cplieger/docker-nut-upsd/internal/upsd"
-	"github.com/cplieger/go/filesafe"
+	"github.com/cplieger/go/core/filesafe"
 )
 
 // busSocket is the host's D-Bus, mounted by an operator who lets the container
