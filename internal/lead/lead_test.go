@@ -339,6 +339,25 @@ func TestDriverIsTriedAsOftenAsNUTSays(t *testing.T) {
 	})
 }
 
+func TestADriverGetsTheTimeItsFileSays(t *testing.T) {
+	for limit, want := range map[time.Duration]time.Duration{0: driverStart, 20 * time.Second: 20 * time.Second, 4 * time.Minute: 4 * time.Minute} {
+		synctest.Test(t, func(t *testing.T) {
+			m := &machine{serves: map[string]bool{"driver ups": false}, programs: map[string]*program{}, starts: map[string]int{}}
+			l := &Lead{
+				System: m, Settings: &settings.Settings{UPSName: "ups"}, Tries: 1, Log: slog.New(slog.DiscardHandler),
+				Limits: map[string]time.Duration{"ups": limit}, drivers: map[string]Process{},
+			}
+			start := time.Now()
+			if l.firstStart(t.Context(), "ups") {
+				t.Fatal("a driver that never serves has started")
+			}
+			if took := time.Since(start); took < want || took > want+stopLimit {
+				t.Errorf("given up after %v, want %v", took, want)
+			}
+		})
+	}
+}
+
 func TestUpsmonsEndIsTheContainers(t *testing.T) {
 	for code, want := range map[int]string{0: "SHUTDOWNCMD", 1: "unexpectedly"} {
 		synctest.Test(t, func(t *testing.T) {

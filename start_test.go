@@ -34,6 +34,7 @@ func TestParseUPSConf(t *testing.T) {
 maxretry = 3
 retrydelay = 10
 pollinterval = 2
+maxstartdelay = 45
 statePath = "/run/own"
 
 [rack]
@@ -41,14 +42,19 @@ statePath = "/run/own"
   port = 192.0.2.5
 [desk]
 	driver = usbhid-ups
+	maxstartdelay = 120
 	desc = "a [strange] = one"
 `), "desk")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []driver{{"rack", "snmp-ups", "192.0.2.5"}, {"desk", "usbhid-ups", "auto"}}
+	want := []driver{{"rack", "snmp-ups", "192.0.2.5", 45 * time.Second}, {"desk", "usbhid-ups", "auto", 2 * time.Minute}}
 	if !slices.Equal(c.Drivers, want) || c.Tries != 3 || c.Pause != 10*time.Second || c.StateDir != "/run/own" {
 		t.Errorf("read %+v, want %+v, 3 tries, 10 seconds, /run/own", c, want)
+	}
+	// NUT waits for ever with 0, and we do not.
+	if c, err := parseUPSConf([]byte("maxstartdelay = 0\n[ups]\ndriver = snmp-ups\n"), "ups"); err != nil || c.Drivers[0].Limit != 0 {
+		t.Errorf("maxstartdelay = 0: %+v, %v, want our own limit", c, err)
 	}
 	if _, err := parseUPSConf([]byte("[rack]\ndriver = snmp-ups\n"), "ups"); err == nil || !strings.Contains(err.Error(), "UPS_NAME") {
 		t.Errorf("a file without the watched UPS: %v", err)

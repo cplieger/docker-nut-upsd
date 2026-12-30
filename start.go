@@ -57,7 +57,7 @@ func prepare(ctx context.Context, s *settings.Settings, log *slog.Logger) (*lead
 	if err != nil {
 		return nil, err
 	}
-	conf := upsConf{Drivers: []driver{{s.UPSName, s.UPSDriver, s.UPSPort}}, Tries: 1, Pause: 5 * time.Second, StateDir: stateDir}
+	conf := upsConf{Drivers: []driver{{Name: s.UPSName, Program: s.UPSDriver, Port: s.UPSPort}}, Tries: 1, Pause: 5 * time.Second, StateDir: stateDir}
 	if data, ok := own["ups.conf"]; ok {
 		if conf, err = parseUPSConf(data, s.UPSName); err != nil {
 			return nil, err
@@ -72,10 +72,11 @@ func prepare(ctx context.Context, s *settings.Settings, log *slog.Logger) (*lead
 		Life: context.WithoutCancel(ctx), Upsd: upsd.Client{Addr: s.UpsdAddr(), UPS: s.UPSName}, StateDir: conf.StateDir, PowerdownFlag: powerdownFlag,
 		Drivers: map[string]string{}, Group: group, Log: log,
 	}
-	l := &lead.Lead{System: h, Settings: s, Tries: conf.Tries, Pause: conf.Pause, Log: log}
+	l := &lead.Lead{System: h, Settings: s, Tries: conf.Tries, Pause: conf.Pause, Limits: map[string]time.Duration{}, Log: log}
 	for _, d := range conf.Drivers {
 		h.Drivers[d.Name] = d.Program
 		l.Drivers = append(l.Drivers, d.Name)
+		l.Limits[d.Name] = d.Limit
 		l.USB = l.USB || settings.NeedsUSB(d.Program, d.Port)
 	}
 	if err := mounts(s, l.USB); err != nil {
@@ -161,13 +162,19 @@ func readOwn(ctx context.Context, log *slog.Logger) (map[string][]byte, error) {
 	return own, nil
 }
 
-type driver struct{ Name, Program, Port string }
+type driver struct {
+	Name, Program, Port string
+	// Limit is how long one try to start it may take, 0 for our own limit.
+	Limit time.Duration
+}
 
 // upsConf is what we need to know of an ups.conf.
 type upsConf struct {
 	Drivers []driver
 	Tries   int
 	Pause   time.Duration
+	// Limit is that of a driver without one of its own.
+	Limit time.Duration
 	// StateDir is where the drivers open their sockets.
 	StateDir string
 }
@@ -182,36 +189,48 @@ func parseUPSConf(data []byte, watched string) (upsConf, error) {
 		line = strings.TrimSpace(line)
 		if name, ok := strings.CutPrefix(line, "["); ok {
 			name = strings.TrimSpace(strings.TrimSuffix(name, "]"))
-			c.Drivers = append(c.Drivers, driver{Name: name, Port: "auto"})
+			c.Drivers = append(c.Drivers, driver{Name: name, Port: "auto", Limit: c.Limit})
 			found = found || name == watched
 			continue
 		}
 		key, value, _ := strings.Cut(line, "=")
-		key, value = strings.TrimSpace(key), strings.Trim(strings.TrimSpace(value), `"`)
-		if len(c.Drivers) == 0 {
-			n, err := strconv.Atoi(value)
-			switch {
-			case strings.EqualFold(key, "statepath"):
-				c.StateDir = value
-			case err != nil || n < 0:
-			case key == "maxretry":
-				c.Tries = max(n, 1)
-			case key == "retrydelay":
-				c.Pause = time.Duration(n) * time.Second
-			}
-			continue
-		}
-		switch d := &c.Drivers[len(c.Drivers)-1]; key {
-		case "driver":
-			d.Program = value
-		case "port":
-			d.Port = value
-		}
+		c.set(strings.TrimSpace(key), strings.Trim(strings.TrimSpace(value), `"`))
 	}
 	if !found {
 		return c, fmt.Errorf("the mounted ups.conf.user has no section [%s]. UPS_NAME must be the name of a UPS in it", watched)
 	}
 	return c, nil
+}
+
+// set takes one line, in the section of the last driver or above the first one.
+func (c *upsConf) set(key, value string) {
+	n, err := strconv.Atoi(value)
+	number := err == nil && n >= 0
+	if key == "maxstartdelay" && number {
+		limit := &c.Limit
+		if last := len(c.Drivers) - 1; last >= 0 {
+			limit = &c.Drivers[last].Limit
+		}
+		*limit = time.Duration(n) * time.Second
+		return
+	}
+	if last := len(c.Drivers) - 1; last >= 0 {
+		switch d := &c.Drivers[last]; key {
+		case "driver":
+			d.Program = value
+		case "port":
+			d.Port = value
+		}
+		return
+	}
+	switch {
+	case strings.EqualFold(key, "statepath"):
+		c.StateDir = value
+	case key == "maxretry" && number:
+		c.Tries = max(n, 1)
+	case key == "retrydelay" && number:
+		c.Pause = time.Duration(n) * time.Second
+	}
 }
 
 // writeConf writes the four files of NUT, the operator's own ones as they are.

@@ -10,6 +10,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net"
 	"os"
 	"os/exec"
@@ -207,47 +208,73 @@ func environment() []string {
 	})
 }
 
-// lately holds what was said in the last hour, nil for a program whose every
-// line counts.
-type lately map[string]time.Time
+// lately holds what a driver said in the last hour.
+type lately map[string]said
 
-func (l lately) again(text string) bool {
-	if l == nil {
-		return false
-	}
-	if time.Since(l[text]) < time.Hour {
-		return true
+// said is when a text was logged, and how often it came since.
+type said struct {
+	at   time.Time
+	more int
+}
+
+// again reports whether text was logged less than an hour ago. If not, more is how
+// often it came since it was logged last.
+func (l lately) again(text string) (again bool, more int) {
+	last := l[text]
+	if time.Since(last.at) < time.Hour {
+		last.more++
+		l[text] = last
+		return true, 0
 	}
 	if len(l) == 100 {
 		clear(l)
 	}
-	l[text] = time.Now()
-	return false
+	l[text] = said{at: time.Now()}
+	return false, last.more
 }
 
-// lines logs what is written to it, line by line. The same words of a driver
-// count once an hour: it repeats some at each poll, such as "is immutable" for a
-// value that ups.conf overrides.
+// lines logs what is written to it, line by line. The same words of a driver stand
+// there once an hour, with how often they came: it repeats some at each poll, such
+// as "is immutable" for a value that ups.conf overrides, and others show a bad cable.
 func (h *Host) lines(program string) io.WriteCloser {
+	say := func(text string, more int) {
+		log := h.Log.With("program", program)
+		if more > 0 {
+			log = log.With("repeated", more)
+		}
+		log.Info(text)
+	}
 	r, w := io.Pipe()
 	go func() {
-		in := bufio.NewReaderSize(r, 4096)
-		var said lately
-		if program == driver {
-			said = lately{}
-		}
-		for {
-			line, _, err := in.ReadLine()
-			if err != nil {
-				return
+		before := lately{}
+		each(r, func(text string) {
+			if program != driver {
+				say(text, 0)
+			} else if again, more := before.again(text); !again {
+				say(text, more)
 			}
-			text := strings.ToValidUTF8(string(bytes.TrimSpace(line)), "?")
-			if text != "" && !said.again(text) {
-				h.Log.Info(text, "program", program)
+		})
+		for _, text := range slices.Sorted(maps.Keys(before)) {
+			if more := before[text].more; more > 0 {
+				say(text, more)
 			}
 		}
 	}()
 	return w
+}
+
+// each gives do every line of r that is not blank, until r ends.
+func each(r io.Reader, do func(text string)) {
+	in := bufio.NewReaderSize(r, 4096)
+	for {
+		line, _, err := in.ReadLine()
+		if err != nil {
+			return
+		}
+		if text := strings.ToValidUTF8(string(bytes.TrimSpace(line)), "?"); text != "" {
+			do(text)
+		}
+	}
 }
 
 func output(ctx context.Context, name string, args ...string) (string, error) {

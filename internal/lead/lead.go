@@ -3,6 +3,7 @@
 package lead
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"os"
@@ -69,6 +70,9 @@ type Lead struct {
 	// between two tries, as ups.conf says.
 	Tries int
 	Pause time.Duration
+	// Limits are how long one try to start a driver may take, by UPS name. 0 is
+	// driverStart.
+	Limits map[string]time.Duration
 	// USB says that a driver opens a USB device.
 	USB bool
 	// Report gets every change of the state, one at a time.
@@ -251,7 +255,7 @@ func (l *Lead) startDriver(ctx context.Context, name string) bool {
 		}
 	}
 	p, ok := l.begin(ctx, "UPS driver", func() (Process, error) { return l.System.StartDriver(name) },
-		driverStart, func() bool { return l.System.DriverServes(name) })
+		cmp.Or(l.Limits[name], driverStart), func() bool { return l.System.DriverServes(name) })
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.drivers[name] = p

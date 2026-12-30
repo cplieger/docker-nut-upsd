@@ -122,8 +122,14 @@ func TestADriverSaysTheSameOnceAnHour(t *testing.T) {
 		_ = d.Close()
 		_ = server.Close()
 		synctest.Wait()
-		if got := strings.Count(log.String(), "program=driver"); got != 2 {
-			t.Errorf("the driver's words stand there %d times in 90 minutes, want 2", got)
+		// At the start, after an hour and at the driver's end.
+		if got := strings.Count(log.String(), "program=driver"); got != 3 {
+			t.Errorf("the driver's words stand there %d times in 90 minutes, want 3", got)
+		}
+		for _, more := range []string{"program=driver repeated=39", "program=driver repeated=19"} {
+			if !strings.Contains(log.String(), more+"\n") {
+				t.Errorf("no line says %q: %s", more, log)
+			}
 		}
 		if got := strings.Count(log.String(), "program=upsd"); got != 60 {
 			t.Errorf("upsd's words stand there %d times, want all 60", got)
