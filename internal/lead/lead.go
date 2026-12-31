@@ -58,6 +58,9 @@ type State struct {
 	// the first one.
 	PowerOffPath  *bool
 	PowerOffAsked time.Time
+	// CertificateOK is false from the day upsd's certificate ends soon, nil when it
+	// serves none.
+	CertificateOK *bool
 	Stopping      bool
 }
 

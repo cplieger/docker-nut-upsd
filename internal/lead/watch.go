@@ -134,7 +134,9 @@ func (l *Lead) watchCertificate(ctx context.Context) {
 	}
 	notice := min(certificateNotice, c.NotAfter.Sub(c.NotBefore)/4)
 	for {
-		if time.Until(c.NotAfter) < notice {
+		good := time.Until(c.NotAfter) >= notice
+		l.change(func(s *State) { s.CertificateOK = &good })
+		if !good {
 			l.Log.Error("the TLS certificate upsd serves ends soon or has ended, and clients that check it then lose the UPS. Renew the file if you mounted one, and restart the container",
 				"subject", c.Subject.String(), "ends", c.NotAfter.UTC().Format(time.RFC3339))
 		}

@@ -177,7 +177,7 @@ func TestServedCertificate(t *testing.T) {
 	}{
 		"the image's file":    {(&nutconf.Input{Settings: s, Certificate: pem}).Upsd(), true},
 		"without TLS":         {(&nutconf.Input{Settings: s}).Upsd(), false},
-		"an own file":         {"LISTEN 0.0.0.0\n# CERTFILE /none\n  CERTFILE " + pem + " # mine\n", true},
+		"an own file":         {"LISTEN 0.0.0.0\n# CERTFILE /none\n  CERTFILE\t" + pem + " # mine\n", true},
 		"a name with a space": {"CERTFILE \"" + spaced + "\"\n", true},
 		"a missing PEM":       {"CERTFILE " + at("gone.pem") + "\n", false},
 	} {

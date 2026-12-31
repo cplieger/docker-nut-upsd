@@ -57,6 +57,7 @@ type exporter struct {
 	upsdUp, dataFresh, status            *measure.Desc
 	driverRestarts, parentAlive          *measure.Desc
 	poweroffEnabled, poweroffOK, probeAt *measure.Desc
+	certificateOK                        *measure.Desc
 	upsd                                 upsd.Client
 	state                                *leadState
 	vars                                 []*measure.Desc
@@ -81,6 +82,8 @@ func newExporter(server upsd.Client, state *leadState, hostPoweroff bool) *expor
 			"1 when the last D-Bus probe found the host poweroff path usable, 0 when it did not. Served only once a probe has run.", measure.UnitNone, nil),
 		probeAt: measure.NewGaugeDesc("poweroff_path_probe_timestamp_seconds",
 			"Unix time of the last D-Bus poweroff path probe.", measure.UnitSeconds, nil),
+		certificateOK: measure.NewGaugeDesc("certificate_ok",
+			"0 from 30 days before the TLS certificate upsd serves ends, or from the last quarter of a life under 120 days, and 1 before. Served only while upsd serves one.", measure.UnitNone, nil),
 	}
 	for _, v := range upsVariables {
 		e.vars = append(e.vars, measure.NewGaugeDesc(v.metric, v.help, v.unit, nil))
@@ -92,7 +95,7 @@ func newExporter(server upsd.Client, state *leadState, hostPoweroff bool) *expor
 func (e *exporter) register(reg *measure.Registry) error {
 	descs := append([]*measure.Desc{
 		e.upsdUp, e.dataFresh, e.status, e.driverRestarts, e.parentAlive,
-		e.poweroffEnabled, e.poweroffOK, e.probeAt,
+		e.poweroffEnabled, e.poweroffOK, e.probeAt, e.certificateOK,
 	}, e.vars...)
 	return reg.Register(measure.NewCollector(e.collect, descs...))
 }
@@ -134,6 +137,9 @@ func (e *exporter) collect(ctx context.Context, em *measure.Emitter) error {
 	if state.PowerOffPath != nil {
 		em.Emit(e.poweroffOK, boolValue(*state.PowerOffPath))
 		em.Emit(e.probeAt, float64(state.PowerOffAsked.Unix()))
+	}
+	if state.CertificateOK != nil {
+		em.Emit(e.certificateOK, boolValue(*state.CertificateOK))
 	}
 	return nil
 }

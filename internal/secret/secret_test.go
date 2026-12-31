@@ -81,6 +81,10 @@ func TestOwnCertificateIsKeptAndRenewed(t *testing.T) {
 		if now, _ := os.ReadFile(path); bytes.Equal(now, old) != keeps {
 			t.Errorf("after %v the certificate is kept: %v, want %v", age, !keeps, keeps)
 		}
+		if told := strings.Contains(log.String(), "so there is a new one"); told == keeps {
+			t.Errorf("after %v a new one is told: %v, want %v", age, told, !keeps)
+		}
+		log.Reset()
 	}
 }
 

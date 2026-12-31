@@ -291,7 +291,8 @@ func certFile(ctx context.Context, conf string) string {
 	var file string
 	for line := range strings.Lines(string(text)) {
 		line, _, _ = strings.Cut(line, "#")
-		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "CERTFILE "); ok {
+		word, value, _ := strings.Cut(strings.ReplaceAll(strings.TrimSpace(line), "\t", " "), " ")
+		if word == "CERTFILE" {
 			file = strings.Trim(strings.TrimSpace(value), `"`)
 		}
 	}

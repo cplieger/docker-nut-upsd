@@ -41,6 +41,7 @@ The exporter matches each path exactly. Point your scraper at `/metrics`: anothe
 | `nut_upsd_host_poweroff_enabled` | gauge | none | `1` when `SHUTDOWN_ON_BATTERY_CRITICAL=true` |
 | `nut_upsd_poweroff_path_ok` | gauge | none | `1` when the last D-Bus check found the host poweroff path usable. Served once a check has run |
 | `nut_upsd_poweroff_path_probe_timestamp_seconds` | gauge | none | Unix time of the last D-Bus check |
+| `nut_upsd_certificate_ok` | gauge | none | `0` from 30 days before the TLS certificate `upsd` serves ends, or from the last quarter of a life under 120 days, and `1` before. Served only while `upsd` serves one |
 | `nut_upsd_build_info` | gauge | `version`, `nut_version` | always `1`. `version` is the image release and `nut_version` the NUT release it runs, for a query to join on |
 
 The `flag` label carries one `ups.status` word: `OL`, `OB`, `LB`, `HB`, `RB`, `CHRG`, `DISCHRG`, `BYPASS`, `CAL`, `OFF`, `OVER`, `TRIM`, `BOOST`, `FSD`, `ALARM` or `ECO`. Any other word sets `OTHER`. The UPS variables are served only while the data is fresh and only for the variables your UPS reports, and the percentages NUT reports are served as ratios.
@@ -80,6 +81,7 @@ The first six alerts below are in the `nut-upsd-events` group. The next seven ar
 | `NutUpsdProtectionDegraded` | a `CAL`, `BYPASS` or `OVER` event with no clear after it, so the UPS is calibrating, no longer protects the load, or is overloaded | warning |
 | `NutUpsdProtectionUnavailable` | `NOPARENT` repeats, or `OFF` has no `NOTOFF` after it, so a forced shutdown cannot power off the host, or the UPS is off | warning |
 | `NutUpsdPowerOffPathBroken` | the D-Bus check logs `unreachable`. Host shutdown is on, but a forced shutdown could not power off the host right now | warning |
+| `NutUpsdCertificateEnding` | the TLS certificate `upsd` serves ends within 30 days, or is in the last quarter of a life under 120 days. Clients that check it lose the UPS when it ends | warning |
 | `NutUpsdDown` | the scrape of the exporter failed or found no target for 5 minutes | warning |
 
 The rules for `NutUpsdPowerOffPathBroken` and `NutUpsdPowerOffFailed` need `SHUTDOWN_ON_BATTERY_CRITICAL=true`, and `DBUS_PROBE_INTERVAL=0` turns off only the first one. `NutUpsdOnBattery`'s log rule holds for at most its range. The range is 6 hours, so follow a longer outage with the metric rule, which holds while the UPS reports `OB`. Each metric rule fires while the exporter serves its flag or value, and holds until the UPS reports it cleared. While the data is stale the exporter serves no flag, so the flag rules resolve and `NutUpsdCommsLost` takes over.

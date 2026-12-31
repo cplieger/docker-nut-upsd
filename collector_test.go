@@ -173,18 +173,19 @@ func TestSeriesOfTheLeadingProgram(t *testing.T) {
 	if got["nut_upsd_host_poweroff_enabled"] != 1 {
 		t.Error("host_poweroff_enabled is not 1 with -host-poweroff")
 	}
-	for _, name := range []string{"nut_upsd_upsmon_parent_alive", "nut_upsd_poweroff_path_ok", "nut_upsd_poweroff_path_probe_timestamp_seconds"} {
+	for _, name := range []string{"nut_upsd_upsmon_parent_alive", "nut_upsd_poweroff_path_ok", "nut_upsd_poweroff_path_probe_timestamp_seconds", "nut_upsd_certificate_ok"} {
 		if v, ok := got[name]; ok {
 			t.Errorf("%s = %v before anybody knows, want no series", name, v)
 		}
 	}
 
 	yes, no := true, false
-	state.last.Store(&lead.State{DriverRestarts: 3, Upsmon: &yes, PowerOffPath: &no, PowerOffAsked: time.Unix(1_800_000_000, 0)})
+	state.last.Store(&lead.State{DriverRestarts: 3, Upsmon: &yes, PowerOffPath: &no, PowerOffAsked: time.Unix(1_800_000_000, 0), CertificateOK: &no})
 	got = gather(t, exp)
 	for name, want := range map[string]float64{
 		"nut_upsd_driver_restarts_total": 3, "nut_upsd_upsmon_parent_alive": 1,
 		"nut_upsd_poweroff_path_ok": 0, "nut_upsd_poweroff_path_probe_timestamp_seconds": 1_800_000_000,
+		"nut_upsd_certificate_ok": 0,
 	} {
 		if v, ok := got[name]; !ok || v != want {
 			t.Errorf("%s = %v (present %v), want %v", name, v, ok, want)

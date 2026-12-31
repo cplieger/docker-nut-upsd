@@ -110,6 +110,9 @@ func (c *Certificate) own(ctx context.Context) ([]byte, error) {
 	if err == nil && check(kept) == nil && left(kept) > ownValidity/3 {
 		return kept, nil
 	}
+	if err == nil {
+		c.Log.Warn("the image's own certificate was damaged or in the last third of its life, so there is a new one; a client that trusts the old one needs it")
+	}
 	data, err := selfSigned(time.Now())
 	if err != nil {
 		return nil, fmt.Errorf("the image cannot make a certificate: %w", err)

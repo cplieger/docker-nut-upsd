@@ -108,6 +108,10 @@ The probe asks logind `CanPowerOff` over the mounted system bus. A good answer p
 
 Read the detail field. A missing socket or a bus error points at `/run/dbus/system_bus_socket` or the host D-Bus daemon. An authorisation answer points at the host's polkit decision for `org.freedesktop.login1.power-off`. A user-namespace remap is a common cause, because the sender loses the euid-0 shortcut. The shipped power-off policy then asks for admin authentication, which a non-interactive call cannot supply.
 
+## NutUpsdCertificateEnding
+
+This is a state rule. Once a day the program looks at the certificate `upsd` read when it started, and repeats its line while that one ends soon. The log rule reads the last such line or start within 26 hours, so it holds until a restart. The metric rule reads `nut_upsd_certificate_ok`. `upsd` reads a certificate only when it starts, so a renewed file needs a restart of the container. [Security](hardening.md#tls-starttls) says when the image renews its own.
+
 ## NutUpsdPowerOffFailed
 
 This is a transition rule, written once per forced-shutdown attempt. Either every D-Bus `PowerOff` attempt failed, or logind accepted the request and then stopped reporting a pending poweroff while the container was still running. So the host kept running while the UPS was about to stop supplying it. The example restart policy starts monitoring again, so a UPS that stays critical makes another attempt. The alert then fires about once per container life until mains power returns.
@@ -136,6 +140,6 @@ The rule matches every `level=error` line the image's own program writes. It fir
 
 An abort exits the container, so the restart policy retries it and the line repeats while the UPS goes unmonitored. The image healthcheck confirms neither kind of abort. A boot refusal exits inside the start period, and a teardown after boot exits before enough probes fail to mark the container unhealthy. The probe interval, retry count and start period are the `HEALTHCHECK` values in the Dockerfile.
 
-The rule is a net under the others and overlaps them. A broken D-Bus poweroff path also fires `NutUpsdPowerOffPathBroken`, and an unconfirmed host poweroff also fires `NutUpsdPowerOffFailed`. A forced-shutdown path record does not fire `NutUpsdForcedShutdown`, because that rule keys on `event=`, which only `nut-notify.sh` writes and this rule's exclusion drops.
+The rule is a net under the others and overlaps them. A broken D-Bus poweroff path also fires `NutUpsdPowerOffPathBroken`, a certificate that ends soon also fires `NutUpsdCertificateEnding`, and an unconfirmed host poweroff also fires `NutUpsdPowerOffFailed`. A forced-shutdown path record does not fire `NutUpsdForcedShutdown`, because that rule keys on `event=`, which only `nut-notify.sh` writes and this rule's exclusion drops.
 
 If a mounted `upsmon.conf.user` leaves out `NOTIFYCMD`, this warning is the only alert-firing record of a forced shutdown. That holds only while `SHUTDOWNCMD` is still one of the image's `nut-shutdown` scripts. With any other `SHUTDOWNCMD`, a forced shutdown leaves no alert-firing record here, because the `upsmon` parent-exit record is `level=warn`.

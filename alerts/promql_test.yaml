@@ -306,6 +306,30 @@ tests:
   - eval_time: 20m
     alertname: NutUpsdPowerOffPathBroken
     exp_alerts: []
+- name: NutUpsdCertificateEnding holds from the last weeks of a certificate until a new one
+  interval: 1h
+  input_series:
+  - series: nut_upsd_certificate_ok{job="nut-upsd", instance="nut-upsd:9199"}
+    values: 1 0x2 1
+  alert_rule_test:
+  - eval_time: 0h
+    alertname: NutUpsdCertificateEnding
+    exp_alerts: []
+  - eval_time: 3h
+    alertname: NutUpsdCertificateEnding
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        job: nut-upsd
+        instance: nut-upsd:9199
+      exp_annotations:
+        summary: upsd's TLS certificate ends soon (nut-upsd:9199)
+        description: 'Clients that check the certificate lose the UPS when it ends. Renew the file if you mounted one, then restart the container. Its log names the certificate and its end.
+
+          '
+  - eval_time: 4h
+    alertname: NutUpsdCertificateEnding
+    exp_alerts: []
 # The dashboard's Exporter down and Driver restarts queries, with $instance and a 1m or 5m slot filled in.
 # TestDashboardQueriesAreTheTestedOnes fails when these differ from the dashboard.
 - name: 'Exporter down: shows for an IPv6 target the alert names'

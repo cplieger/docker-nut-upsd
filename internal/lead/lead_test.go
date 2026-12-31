@@ -551,7 +551,9 @@ func TestACertificateThatEndsSoonIsToldDaily(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				start := time.Now()
 				var log bytes.Buffer
-				l := &Lead{Log: slog.New(slog.NewTextHandler(&log, nil)), Certificate: &x509.Certificate{
+				var good []bool
+				report := func(s State) { good = append(good, *s.CertificateOK) }
+				l := &Lead{Log: slog.New(slog.NewTextHandler(&log, nil)), Report: report, Certificate: &x509.Certificate{
 					Subject: pkix.Name{CommonName: "nut-upsd"}, NotBefore: start, NotAfter: start.Add(tt.life),
 				}}
 				ctx, stop := context.WithTimeout(t.Context(), time.Duration(tt.first+2)*day+time.Hour)
@@ -560,6 +562,9 @@ func TestACertificateThatEndsSoonIsToldDaily(t *testing.T) {
 				got := strings.Split(strings.TrimSpace(log.String()), "\n")
 				if len(got) != 3 {
 					t.Fatalf("told %d times in three days, want 3:\n%s", len(got), log.String())
+				}
+				if n := slices.Index(good, false); n != tt.first || len(good) != tt.first+3 || slices.Contains(good[n:], true) {
+					t.Errorf("the state turns on day %d of %d, want day %d, and stays", n, len(good), tt.first)
 				}
 				if want := "time=" + start.Add(time.Duration(tt.first)*day).Format("2006-01-02"); !strings.HasPrefix(got[0], want) {
 					t.Errorf("first told in %q, want %s", got[0], want)

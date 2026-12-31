@@ -55,7 +55,7 @@ func TestMetricsExpositionMatchesGolden(t *testing.T) {
 	upsd.set(vars, "")
 
 	yes := true
-	state := said(lead.State{DriverRestarts: 3, Upsmon: &yes, PowerOffPath: &yes, PowerOffAsked: time.Unix(1_800_000_000, 0)})
+	state := said(lead.State{DriverRestarts: 3, Upsmon: &yes, PowerOffPath: &yes, PowerOffAsked: time.Unix(1_800_000_000, 0), CertificateOK: &yes})
 
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

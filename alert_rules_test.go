@@ -45,6 +45,7 @@ func TestPromQLRules(t *testing.T) {
 			"NutUpsdProtectionDegraded":    "",
 			"NutUpsdProtectionUnavailable": "",
 			"NutUpsdPowerOffPathBroken":    "",
+			"NutUpsdCertificateEnding":     "",
 		},
 	})
 }
@@ -93,7 +94,7 @@ func exportedSeries(t *testing.T) map[string]map[string][]string {
 	}
 	upsd.set(vars, "")
 	yes := true
-	exp := exporterAt(upsd.ln.Addr().String(), said(lead.State{DriverRestarts: 1, Upsmon: &yes, PowerOffPath: &yes}), true)
+	exp := exporterAt(upsd.ln.Addr().String(), said(lead.State{DriverRestarts: 1, Upsmon: &yes, PowerOffPath: &yes, CertificateOK: &yes}), true)
 	families := make(map[string]map[string][]string)
 	for key := range gather(t, exp) {
 		name, labels, _ := strings.Cut(key, "|")
