@@ -167,20 +167,25 @@ func TestServedCertificate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	spaced := at("my own.pem")
+	if err := os.Link(pem, spaced); err != nil {
+		t.Fatal(err)
+	}
 	for name, tt := range map[string]struct {
 		conf string
-		want int
+		want bool
 	}{
-		"the image's file": {(&nutconf.Input{Settings: s, Certificate: pem}).Upsd(), 1},
-		"without TLS":      {(&nutconf.Input{Settings: s}).Upsd(), 0},
-		"an own file":      {"LISTEN 0.0.0.0\n# CERTFILE /none\n  CERTFILE \"" + pem + "\" # mine\n", 1},
-		"a missing PEM":    {"CERTFILE " + at("gone.pem") + "\n", 0},
+		"the image's file":    {(&nutconf.Input{Settings: s, Certificate: pem}).Upsd(), true},
+		"without TLS":         {(&nutconf.Input{Settings: s}).Upsd(), false},
+		"an own file":         {"LISTEN 0.0.0.0\n# CERTFILE /none\n  CERTFILE " + pem + " # mine\n", true},
+		"a name with a space": {"CERTFILE \"" + spaced + "\"\n", true},
+		"a missing PEM":       {"CERTFILE " + at("gone.pem") + "\n", false},
 	} {
 		if err := os.WriteFile(at("upsd.conf"), []byte(tt.conf), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if got := served(t.Context(), at("upsd.conf")); len(got) != tt.want {
-			t.Errorf("%s: %d certificates, want %d:\n%s", name, len(got), tt.want, tt.conf)
+		if got := served(t.Context(), at("upsd.conf")); (got != nil) != tt.want {
+			t.Errorf("%s: a certificate: %v, want %v:\n%s", name, got != nil, tt.want, tt.conf)
 		}
 	}
 }

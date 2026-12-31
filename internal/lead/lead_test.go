@@ -551,9 +551,8 @@ func TestACertificateThatEndsSoonIsToldDaily(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				start := time.Now()
 				var log bytes.Buffer
-				l := &Lead{Log: slog.New(slog.NewTextHandler(&log, nil)), Certificates: []*x509.Certificate{
-					{Subject: pkix.Name{CommonName: "nut-upsd"}, NotBefore: start, NotAfter: start.Add(tt.life)},
-					{Subject: pkix.Name{CommonName: "authority"}, NotBefore: start, NotAfter: start.Add(3650 * day)},
+				l := &Lead{Log: slog.New(slog.NewTextHandler(&log, nil)), Certificate: &x509.Certificate{
+					Subject: pkix.Name{CommonName: "nut-upsd"}, NotBefore: start, NotAfter: start.Add(tt.life),
 				}}
 				ctx, stop := context.WithTimeout(t.Context(), time.Duration(tt.first+2)*day+time.Hour)
 				defer stop()

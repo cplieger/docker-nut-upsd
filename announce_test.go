@@ -11,13 +11,13 @@ import (
 
 func TestAnnounce(t *testing.T) {
 	on := settings.Settings{
-		MetricsPort: 9199, CommsWatchdog: true, CommsCheck: 30 * time.Second, CommsTimeout: 90 * time.Second,
+		APITLS: true, MetricsPort: 9199, CommsWatchdog: true, CommsCheck: 30 * time.Second, CommsTimeout: 90 * time.Second,
 		PowerOffHost: true, DBusProbe: 5 * time.Minute,
 	}
 	tests := []struct {
 		name   string
 		change func(*settings.Settings)
-		ownUPS bool
+		own    string
 		want   []string
 		absent []string
 	}{
@@ -34,9 +34,10 @@ func TestAnnounce(t *testing.T) {
 		{
 			name: "everything off",
 			change: func(s *settings.Settings) {
-				s.MetricsPort, s.CommsWatchdog, s.PowerOffHost = 0, false, false
+				s.APITLS, s.MetricsPort, s.CommsWatchdog, s.PowerOffHost = false, 0, false, false
 			},
 			want: []string{
+				`level=info msg="TLS disabled (API_TLS=false); upsd serves cleartext only"`,
 				`level=info msg="host shutdown disabled; an FSD logs`,
 				`level=info msg="metrics exporter disabled" metrics_port=0`,
 				`level=info msg="comms watchdog disabled" watchdog=false interval=30s`,
@@ -57,8 +58,27 @@ func TestAnnounce(t *testing.T) {
 		{
 			name:   "an ups.conf of the operator's own",
 			change: func(s *settings.Settings) { s.LowPercent = new(0) },
-			ownUPS: true,
+			own:    "ups.conf",
 			absent: []string{"battery percentage", "battery runtime", "battery threshold"},
+		},
+		{
+			name:   "an upsd.conf of the operator's own",
+			own:    "upsd.conf",
+			want:   []string{`level=info msg="mounted upsd.conf.user owns the TLS directives, and upsd serves the image's certificate only`},
+			absent: []string{"cleartext"},
+		},
+		{
+			name:   "an upsd.conf of the operator's own and no TLS",
+			change: func(s *settings.Settings) { s.APITLS = false },
+			own:    "upsd.conf",
+			want:   []string{`level=info msg="API_TLS=false: no certificate provisioned; mounted upsd.conf.user owns the TLS directives"`},
+			absent: []string{"cleartext"},
+		},
+		{
+			name:   "an upsmon.conf of the operator's own",
+			own:    "upsmon.conf",
+			want:   []string{`level=info msg="mounted upsmon.conf.user owns SHUTDOWNCMD and POWERDOWNFLAG`, "path=" + powerdownFlag},
+			absent: []string{"host shutdown"},
 		},
 	}
 	for _, tt := range tests {
@@ -68,7 +88,7 @@ func TestAnnounce(t *testing.T) {
 				tt.change(&s)
 			}
 			var out bytes.Buffer
-			announce(&s, tt.ownUPS, newLogger(&out))
+			announce(&s, map[string][]byte{tt.own: nil}, newLogger(&out))
 			for _, want := range tt.want {
 				if !strings.Contains(out.String(), want) {
 					t.Errorf("no line %q in:\n%s", want, out.String())

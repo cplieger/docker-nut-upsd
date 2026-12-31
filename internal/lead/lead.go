@@ -74,8 +74,9 @@ type Lead struct {
 	// Limits are how long one try to start a driver may take, by UPS name. 0 is
 	// driverStart.
 	Limits map[string]time.Duration
-	// Certificates are those upsd reads as it starts and shows its clients.
-	Certificates []*x509.Certificate
+	// Certificate is the one upsd reads as it starts and shows its clients, nil
+	// for none.
+	Certificate *x509.Certificate
 	// USB says that a driver opens a USB device.
 	USB bool
 	// Report gets every change of the state, one at a time.

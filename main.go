@@ -7,7 +7,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -32,6 +31,7 @@ var (
 
 const (
 	configDir = "/etc/nut"
+	upsdConf  = configDir + "/upsd.conf"
 	stateDir  = "/var/run/nut"
 	// rootDir is root's alone, so nothing that runs as nut can plant a file
 	// there.
@@ -82,7 +82,7 @@ func run(name string, args []string) int {
 	case "health":
 		return healthy(ctx, os.Stdout)
 	case "certificate":
-		return certificateOut(os.Stdout, log)
+		return certificateOut(ctx, os.Stdout, log)
 	case "exporter":
 		return exporterMain(ctx, args[1:], log)
 	}
@@ -105,23 +105,21 @@ func healthy(ctx context.Context, out io.Writer) int {
 
 // certificateOut writes the certificate upsd serves, without its key, for the
 // clients that check it.
-func certificateOut(out io.Writer, log *slog.Logger) int {
-	for _, file := range []string{configDir + "/upsd-mounted.pem", configDir + "/upsd-selfsigned.pem"} {
-		data, err := os.ReadFile(file)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err == nil {
-			_, err = out.Write(secret.Public(data))
-		}
-		if err != nil {
-			log.Error("the certificate cannot be written", "err", err.Error())
-			return 1
-		}
-		return 0
+func certificateOut(ctx context.Context, out io.Writer, log *slog.Logger) int {
+	file := certFile(ctx, upsdConf)
+	if file == "" {
+		log.Error("there is no certificate. API_TLS is off, the mounted upsd.conf.user names none, or the container has not started yet")
+		return 1
 	}
-	log.Error("there is no certificate. API_TLS is off, or the container has not started yet")
-	return 1
+	data, err := os.ReadFile(file)
+	if err == nil {
+		_, err = out.Write(secret.Public(data))
+	}
+	if err != nil {
+		log.Error("the certificate cannot be written", "err", err.Error())
+		return 1
+	}
+	return 0
 }
 
 // newLogger writes logfmt records that open with level=, so a rule anchored at

@@ -184,25 +184,22 @@ func blocks(data []byte) (certs []*pem.Block, key *pem.Block) {
 	}
 }
 
-// left is how long the first certificate is still good.
+// left is how long the certificate in data is still good.
 func left(data []byte) time.Duration {
-	certs, _ := blocks(data)
-	cert, err := x509.ParseCertificate(certs[0].Bytes)
+	leaf, err := Leaf(data)
 	if err != nil {
 		return 0
 	}
-	return time.Until(cert.NotAfter)
+	return time.Until(leaf.NotAfter)
 }
 
-// Certificates are those in data that can be read.
-func Certificates(data []byte) (certs []*x509.Certificate) {
-	found, _ := blocks(data)
-	for _, b := range found {
-		if cert, err := x509.ParseCertificate(b.Bytes); err == nil {
-			certs = append(certs, cert)
-		}
+// Leaf is the first certificate in data, the one upsd shows as its own.
+func Leaf(data []byte) (*x509.Certificate, error) {
+	certs, _ := blocks(data)
+	if len(certs) == 0 {
+		return nil, errors.New("holds no certificate")
 	}
-	return certs
+	return x509.ParseCertificate(certs[0].Bytes)
 }
 
 // Public is data without the private key.

@@ -83,10 +83,13 @@ func prepare(ctx context.Context, s *settings.Settings, log *slog.Logger) (*lead
 	if err := mounts(s, l.USB); err != nil {
 		return nil, err
 	}
+	if !l.USB {
+		log.Info("non-USB transport; skipping USB bus group setup")
+	}
 	if err := writeConf(ctx, s, own, group, log); err != nil {
 		return nil, err
 	}
-	l.Certificates = served(ctx, configDir+"/upsd.conf")
+	l.Certificate = served(ctx, upsdConf)
 	news := &feed{}
 	l.Report = news.send
 	h.ExporterReady = news.ready.Load
@@ -247,8 +250,7 @@ func writeConf(ctx context.Context, s *settings.Settings, own map[string][]byte,
 	if s.PowerOffHost {
 		in.ShutdownCommand = programs + powerOffName
 	}
-	_, ownUPS := own["ups.conf"]
-	announce(s, ownUPS, log)
+	announce(s, own, log)
 
 	var err error
 	if in.Certificate, err = certificate(ctx, s, install, log); err != nil {
@@ -274,31 +276,41 @@ func certificate(ctx context.Context, s *settings.Settings, install func(context
 		Install: install, Log: log,
 	}
 	if !s.APITLS {
-		log.Info("TLS disabled (API_TLS=false); upsd serves cleartext only")
 		return "", c.WithdrawAll()
 	}
 	return c.Provide(ctx)
 }
 
-// served are the certificates that upsd reads by its file conf, an operator's
-// own one too. It keeps them until it ends, whatever becomes of their file. One
-// that cannot be read ends upsd at its start, and upsd says why.
-func served(ctx context.Context, conf string) []*x509.Certificate {
+// certFile is the PEM that upsd reads by its file conf, an operator's own one
+// too, and empty for none.
+func certFile(ctx context.Context, conf string) string {
 	text, err := filesafe.ReadBounded(ctx, conf, 1<<20)
 	if err != nil {
-		return nil
+		return ""
 	}
 	var file string
 	for line := range strings.Lines(string(text)) {
-		if words := strings.Fields(line); len(words) > 1 && words[0] == "CERTFILE" {
-			file = strings.Trim(words[1], `"`)
+		line, _, _ = strings.Cut(line, "#")
+		if value, ok := strings.CutPrefix(strings.TrimSpace(line), "CERTFILE "); ok {
+			file = strings.Trim(strings.TrimSpace(value), `"`)
 		}
 	}
-	data, err := filesafe.ReadBounded(ctx, file, 1<<20)
+	return file
+}
+
+// served is the certificate that upsd reads by its file conf, nil for none. upsd
+// keeps it until it ends, whatever becomes of the PEM. One that cannot be read
+// ends upsd at its start, and upsd says why.
+func served(ctx context.Context, conf string) *x509.Certificate {
+	data, err := filesafe.ReadBounded(ctx, certFile(ctx, conf), 1<<20)
 	if err != nil {
 		return nil
 	}
-	return secret.Certificates(data)
+	leaf, err := secret.Leaf(data)
+	if err != nil {
+		return nil
+	}
+	return leaf
 }
 
 // passwords gives in the two passwords the image makes itself, where its files

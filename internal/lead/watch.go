@@ -124,18 +124,19 @@ const (
 	certificateNotice = 30 * 24 * time.Hour
 )
 
-// watchCertificate says once a day that a certificate upsd shows its clients
-// ends soon, or has ended. upsd reads it only as it starts, so it takes a
-// restart. One that lives for a few weeks is renewed late in its life, so it
-// counts only in its last quarter.
+// watchCertificate says once a day that upsd's certificate ends soon, or has
+// ended. upsd reads it only as it starts, so it takes a restart. One that lives
+// for a few weeks is renewed late in its life, so its last quarter counts.
 func (l *Lead) watchCertificate(ctx context.Context) {
+	c := l.Certificate
+	if c == nil {
+		return
+	}
+	notice := min(certificateNotice, c.NotAfter.Sub(c.NotBefore)/4)
 	for {
-		for _, c := range l.Certificates {
-			if time.Until(c.NotAfter) < min(certificateNotice, c.NotAfter.Sub(c.NotBefore)/4) {
-				l.Log.Error("the TLS certificate upsd serves ends soon or has ended, and clients that check it then lose the UPS. Renew the file if you mounted one, and restart the container",
-					"subject", c.Subject.String(), "ends", c.NotAfter.UTC().Format(time.RFC3339))
-				break
-			}
+		if time.Until(c.NotAfter) < notice {
+			l.Log.Error("the TLS certificate upsd serves ends soon or has ended, and clients that check it then lose the UPS. Renew the file if you mounted one, and restart the container",
+				"subject", c.Subject.String(), "ends", c.NotAfter.UTC().Format(time.RFC3339))
 		}
 		if !pause(ctx, certificateEvery) {
 			return

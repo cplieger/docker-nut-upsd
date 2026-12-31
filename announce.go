@@ -9,15 +9,29 @@ import (
 )
 
 // announce says which parts of the image are on and which are off, so the log
-// of a start answers why something does not happen later. NUT reads an ups.conf
-// of the operator's own in place of our low-battery thresholds.
-func announce(s *settings.Settings, ownUPS bool, log *slog.Logger) {
+// of a start answers why something does not happen later. NUT reads the
+// operator's own files in place of ours, so there our settings decide nothing.
+func announce(s *settings.Settings, own map[string][]byte, log *slog.Logger) {
+	_, ownUPS := own["ups.conf"]
+	_, ownUpsd := own["upsd.conf"]
+	_, ownMonitor := own["upsmon.conf"]
 	if !ownUPS {
 		announceThresholds(s.LowPercent, s.LowRuntime, log)
 	}
-	if s.PowerOffHost {
+	switch {
+	case ownUpsd && s.APITLS:
+		log.Info("mounted upsd.conf.user owns the TLS directives, and upsd serves the image's certificate only when it names it in CERTFILE")
+	case ownUpsd:
+		log.Info("API_TLS=false: no certificate provisioned; mounted upsd.conf.user owns the TLS directives")
+	case !s.APITLS:
+		log.Info("TLS disabled (API_TLS=false); upsd serves cleartext only")
+	}
+	switch {
+	case ownMonitor:
+		log.Info("mounted upsmon.conf.user owns SHUTDOWNCMD and POWERDOWNFLAG; the host powers off only by the command it names, and the comms watchdog stands down during a forced shutdown only when it names this path", "path", powerdownFlag)
+	case s.PowerOffHost:
 		log.Info("host shutdown enabled via D-Bus on battery critical")
-	} else {
+	default:
 		log.Info("host shutdown disabled; an FSD logs and then ends this container through upsmon exit, leaving the restart policy to decide")
 	}
 	if s.MetricsPort == 0 {
