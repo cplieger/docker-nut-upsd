@@ -5,6 +5,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"github.com/cplieger/docker-nut-upsd/internal/secret"
 	"github.com/cplieger/docker-nut-upsd/internal/settings"
 	"github.com/cplieger/docker-nut-upsd/internal/upsd"
+	"github.com/cplieger/go/core/lifecycle"
 )
 
 // version is the image release and nutVersion the NUT release it compiles,
@@ -52,6 +54,8 @@ func main() {
 
 // run does what name and the first argument say, and answers the exit code.
 func run(name string, args []string) int {
+	// The image is built and tested before it has a version, so it can carry one.
+	version = cmp.Or(os.Getenv("BUILD_VERSION"), version)
 	log := newLogger(os.Stderr)
 	routeStdLog(log)
 	switch name {
@@ -68,9 +72,13 @@ func run(name string, args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT, syscall.SIGQUIT, syscall.SIGHUP)
 	defer stop()
 	if len(args) == 0 {
+		lifecycle.Begin(log, "docker-nut-upsd", version)
 		return start(ctx, log)
 	}
 	switch args[0] {
+	case "version":
+		_, _ = fmt.Fprintln(os.Stdout, version)
+		return 0
 	case "health":
 		return healthy(ctx, os.Stdout)
 	case "certificate":
@@ -78,7 +86,7 @@ func run(name string, args []string) int {
 	case "exporter":
 		return exporterMain(ctx, args[1:], log)
 	}
-	log.Error("unknown command", "known", "health, certificate, or none to start")
+	log.Error("unknown command", "known", "health, certificate, version, or none to start")
 	return 2
 }
 
