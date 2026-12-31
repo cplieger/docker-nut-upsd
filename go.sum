@@ -4,8 +4,8 @@ github.com/VictoriaMetrics/metricsql v0.87.6 h1:ntNG1DIPuodX4K/PA/fHHOW3ZyfIQBi/
 github.com/VictoriaMetrics/metricsql v0.87.6/go.mod h1:d4EisFO6ONP/HIGDYTAtwrejJBBeKGQYiRl095bS4QQ=
 github.com/cplieger/go/apptest v1.0.0-dev.32 h1:bq2I/nhZ8XpjTm7U6CsoiURj3jFLmJblSyHCcAR9vXw=
 github.com/cplieger/go/apptest v1.0.0-dev.32/go.mod h1:8K6Ja9oc5fMrszjAVvUd08xxZpkSQtpsyQ0TVjTRDVY=
-github.com/cplieger/go/core v1.0.0-dev.20 h1:Egh0D4/kbSI8JK6+gtY4kzD7gWXWruhx3F0yD4kIB5M=
-github.com/cplieger/go/core v1.0.0-dev.20/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
+github.com/cplieger/go/core v1.0.0-dev.21 h1:Xf91+tnlYJcGK6hlXEQ51Gwfyyvg18sgOpkNpGbCEsw=
+github.com/cplieger/go/core v1.0.0-dev.21/go.mod h1:FnD53nYilmQUwmG0mqWiQi0Fbo7jGRWtFO6noBApFlQ=
 github.com/cplieger/go/health/v2 v2.1.0-dev.21 h1:5Y5dzeQRNb4583u2Z5Lu6QAALGQWTB5gqUZ5JSGZDAE=
 github.com/cplieger/go/health/v2 v2.1.0-dev.21/go.mod h1:+bLmDExfVXiVWZgu4uoNivKxvOCyUnSuBlNeYXJdQPA=
 github.com/cplieger/go/httpserver/v3 v3.0.0-dev.96 h1:2mo0IyOIRClEni/LN9F0X4ruh/Wrs/O5LMI86bLuai4=
