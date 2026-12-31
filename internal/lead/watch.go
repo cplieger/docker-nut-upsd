@@ -130,11 +130,7 @@ const (
 // counts only in its last quarter.
 func (l *Lead) watchCertificate(ctx context.Context) {
 	for {
-		chain, err := l.System.Certificates(ctx)
-		if err != nil && ctx.Err() == nil {
-			l.Log.Warn("cannot see which TLS certificate upsd serves", "err", err.Error())
-		}
-		for _, c := range chain {
+		for _, c := range l.Certificates {
 			if time.Until(c.NotAfter) < min(certificateNotice, c.NotAfter.Sub(c.NotBefore)/4) {
 				l.Log.Error("the TLS certificate upsd serves ends soon or has ended, and clients that check it then lose the UPS. Renew the file if you mounted one, and restart the container",
 					"subject", c.Subject.String(), "ends", c.NotAfter.UTC().Format(time.RFC3339))

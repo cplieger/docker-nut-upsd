@@ -194,6 +194,17 @@ func left(data []byte) time.Duration {
 	return time.Until(cert.NotAfter)
 }
 
+// Certificates are those in data that can be read.
+func Certificates(data []byte) (certs []*x509.Certificate) {
+	found, _ := blocks(data)
+	for _, b := range found {
+		if cert, err := x509.ParseCertificate(b.Bytes); err == nil {
+			certs = append(certs, cert)
+		}
+	}
+	return certs
+}
+
 // Public is data without the private key.
 func Public(data []byte) (out []byte) {
 	certs, _ := blocks(data)

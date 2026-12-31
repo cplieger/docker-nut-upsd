@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -85,6 +86,7 @@ func prepare(ctx context.Context, s *settings.Settings, log *slog.Logger) (*lead
 	if err := writeConf(ctx, s, own, group, log); err != nil {
 		return nil, err
 	}
+	l.Certificates = served(ctx, configDir+"/upsd.conf")
 	news := &feed{}
 	l.Report = news.send
 	h.ExporterReady = news.ready.Load
@@ -276,6 +278,27 @@ func certificate(ctx context.Context, s *settings.Settings, install func(context
 		return "", c.WithdrawAll()
 	}
 	return c.Provide(ctx)
+}
+
+// served are the certificates that upsd reads by its file conf, an operator's
+// own one too. It keeps them until it ends, whatever becomes of their file. One
+// that cannot be read ends upsd at its start, and upsd says why.
+func served(ctx context.Context, conf string) []*x509.Certificate {
+	text, err := filesafe.ReadBounded(ctx, conf, 1<<20)
+	if err != nil {
+		return nil
+	}
+	var file string
+	for line := range strings.Lines(string(text)) {
+		if words := strings.Fields(line); len(words) > 1 && words[0] == "CERTFILE" {
+			file = strings.Trim(words[1], `"`)
+		}
+	}
+	data, err := filesafe.ReadBounded(ctx, file, 1<<20)
+	if err != nil {
+		return nil
+	}
+	return secret.Certificates(data)
 }
 
 // passwords gives in the two passwords the image makes itself, where its files

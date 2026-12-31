@@ -2,13 +2,20 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/cplieger/docker-nut-upsd/internal/lead"
+	"github.com/cplieger/docker-nut-upsd/internal/nutconf"
+	"github.com/cplieger/docker-nut-upsd/internal/secret"
+	"github.com/cplieger/docker-nut-upsd/internal/settings"
 )
 
 func TestNotify(t *testing.T) {
@@ -142,5 +149,38 @@ func TestHealthy(t *testing.T) {
 	server.set(nil, "DATA-STALE")
 	if code := healthy(t.Context(), &said); code != 1 || !strings.Contains(said.String(), "DATA-STALE") {
 		t.Errorf("stale data: %d and %q, want 1 and the reason", code, said.String())
+	}
+}
+
+func TestServedCertificate(t *testing.T) {
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	own := &secret.Certificate{
+		Mounted: at("none.pem"), ServeMounted: at("mounted.pem"), Kept: at("kept.pem"), ServeKept: at("served.pem"),
+		Install: func(_ context.Context, path string, data []byte) error { return os.WriteFile(path, data, 0o600) }, Log: slog.New(slog.DiscardHandler),
+	}
+	pem, err := own.Provide(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := settings.Load(func(string) (string, bool) { return "", false })
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tt := range map[string]struct {
+		conf string
+		want int
+	}{
+		"the image's file": {(&nutconf.Input{Settings: s, Certificate: pem}).Upsd(), 1},
+		"without TLS":      {(&nutconf.Input{Settings: s}).Upsd(), 0},
+		"an own file":      {"LISTEN 0.0.0.0\n# CERTFILE /none\n  CERTFILE \"" + pem + "\" # mine\n", 1},
+		"a missing PEM":    {"CERTFILE " + at("gone.pem") + "\n", 0},
+	} {
+		if err := os.WriteFile(at("upsd.conf"), []byte(tt.conf), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := served(t.Context(), at("upsd.conf")); len(got) != tt.want {
+			t.Errorf("%s: %d certificates, want %d:\n%s", name, len(got), tt.want, tt.conf)
+		}
 	}
 }

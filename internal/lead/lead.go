@@ -40,8 +40,6 @@ type System interface {
 	// it has current data of the UPS as well.
 	UpsdAnswers(ctx context.Context) bool
 	Fresh(ctx context.Context) bool
-	// Certificates are those upsd shows its clients, none without TLS.
-	Certificates(ctx context.Context) ([]*x509.Certificate, error)
 	// ShareUSB lets the group nut open the USB devices. A UPS that drops off
 	// the bus comes back as a new device of root's.
 	ShareUSB() error
@@ -76,6 +74,8 @@ type Lead struct {
 	// Limits are how long one try to start a driver may take, by UPS name. 0 is
 	// driverStart.
 	Limits map[string]time.Duration
+	// Certificates are those upsd reads as it starts and shows its clients.
+	Certificates []*x509.Certificate
 	// USB says that a driver opens a USB device.
 	USB bool
 	// Report gets every change of the state, one at a time.

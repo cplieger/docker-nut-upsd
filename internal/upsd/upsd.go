@@ -4,8 +4,6 @@ package upsd
 import (
 	"bufio"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
@@ -57,70 +55,28 @@ func (c Client) Status(ctx context.Context) error {
 	})
 }
 
-// Certificates asks upsd for TLS, RFC 9271 section 4.2.10, and answers the
-// certificates it shows every client, none when it offers no TLS.
-func (c Client) Certificates(ctx context.Context) ([]*x509.Certificate, error) {
-	ctx, cancel := context.WithTimeout(ctx, Timeout)
-	defer cancel()
-	conn, err := c.send(ctx, "STARTTLS")
-	if err != nil {
-		return nil, err
-	}
-	defer conn.Close()
-	line, err := readLine(bufio.NewReaderSize(conn, maxLineLen))
-	if err != nil {
-		return nil, err
-	}
-	if isErr, err := errReply(line); errors.Is(err, ErrNoData) {
-		return nil, nil
-	} else if isErr {
-		return nil, err
-	}
-	if !strings.HasPrefix(line, "OK STARTTLS") {
-		return nil, fmt.Errorf("unexpected upsd reply %q", line)
-	}
-	//nolint:gosec // The certificate is looked at, and nothing is sent that needs trust.
-	secured := tls.Client(conn, &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12})
-	defer secured.Close()
-	if err := secured.HandshakeContext(ctx); err != nil {
-		return nil, fmt.Errorf("start TLS with upsd: %w", err)
-	}
-	_, _ = fmt.Fprint(secured, "LOGOUT\n")
-	return secured.ConnectionState().PeerCertificates, nil
-}
-
-// exchange sends one command, reads its answer with read, and logs out after a
-// well-formed one.
+// exchange sends one command on a fresh connection, reads its answer with
+// read, and logs out after a well-formed one.
 func (c Client) exchange(ctx context.Context, cmd string, read func(*bufio.Reader) error) error {
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	conn, err := c.send(ctx, cmd)
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "tcp", c.Addr)
 	if err != nil {
-		return err
+		return fmt.Errorf("connect to upsd: %w", err)
 	}
 	defer conn.Close()
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	}
+	if _, err = fmt.Fprintf(conn, "%s\n", cmd); err != nil {
+		return fmt.Errorf("send to upsd: %w", err)
+	}
 	err = read(bufio.NewReaderSize(conn, maxLineLen))
 	if err == nil || errors.Is(err, ErrNoData) {
 		_, _ = fmt.Fprint(conn, "LOGOUT\n")
 	}
 	return err
-}
-
-// send sends one command on a fresh connection, which ends with ctx's deadline.
-func (c Client) send(ctx context.Context, cmd string) (net.Conn, error) {
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "tcp", c.Addr)
-	if err != nil {
-		return nil, fmt.Errorf("connect to upsd: %w", err)
-	}
-	if deadline, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(deadline)
-	}
-	if _, err = fmt.Fprintf(conn, "%s\n", cmd); err != nil {
-		_ = conn.Close()
-		return nil, fmt.Errorf("send to upsd: %w", err)
-	}
-	return conn, nil
 }
 
 // errReply reads line as an error reply, RFC 9271 section 4.3.2: ERR
