@@ -5,6 +5,7 @@ package lead
 import (
 	"cmp"
 	"context"
+	"crypto/x509"
 	"log/slog"
 	"os"
 	"sync"
@@ -39,6 +40,8 @@ type System interface {
 	// it has current data of the UPS as well.
 	UpsdAnswers(ctx context.Context) bool
 	Fresh(ctx context.Context) bool
+	// Certificates are those upsd shows its clients, none without TLS.
+	Certificates(ctx context.Context) ([]*x509.Certificate, error)
 	// ShareUSB lets the group nut open the USB devices. A UPS that drops off
 	// the bus comes back as a new device of root's.
 	ShareUSB() error
@@ -155,6 +158,7 @@ func (l *Lead) Run(ctx context.Context) int {
 	if l.Settings.CommsWatchdog && l.Settings.CommsCheck > 0 {
 		watchers.Go(func() { l.watchComms(watching) })
 	}
+	watchers.Go(func() { l.watchCertificate(watching) })
 	if l.Settings.PowerOffHost && l.Settings.DBusProbe > 0 {
 		watchers.Go(func() { l.watchPowerOffPath(watching) })
 	}

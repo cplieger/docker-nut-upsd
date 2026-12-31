@@ -3,6 +3,8 @@ package lead
 import (
 	"bytes"
 	"context"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
 	"log/slog"
 	"os"
@@ -60,7 +62,9 @@ type machine struct {
 	powering  bool
 	powerOff  error
 	usb       error
-	noMonitor bool // upsmon does not hear its stop
+	served    []*x509.Certificate
+	unseen    error // why the certificates cannot be seen
+	noMonitor bool  // upsmon does not hear its stop
 }
 
 func (m *machine) note(step string) {
@@ -94,6 +98,10 @@ func (m *machine) UpsdAnswers(context.Context) bool  { return m.up("upsd") && !g
 func (m *machine) Fresh(context.Context) bool        { return m.up("upsd") && !get(m, &m.stale) }
 func (m *machine) PoweringOff() bool                 { return get(m, &m.powering) }
 func (m *machine) CanPowerOff(context.Context) error { return get(m, &m.powerOff) }
+
+func (m *machine) Certificates(context.Context) ([]*x509.Certificate, error) {
+	return get(m, &m.served), get(m, &m.unseen)
+}
 
 func get[T any](m *machine, v *T) T {
 	m.mu.Lock()
@@ -531,4 +539,59 @@ func TestPowerOffPathIsAsked(t *testing.T) {
 		r.stop()
 		r.ends(t, 0)
 	})
+}
+
+func TestACertificateThatEndsSoonIsToldDaily(t *testing.T) {
+	const day = 24 * time.Hour
+	tests := []struct {
+		name  string
+		life  time.Duration
+		first int // the first day it is told
+	}{
+		{"the image's own", 825 * day, 796},
+		{"of a public authority", 90 * day, 68},
+		{"for a week", 7 * day, 6},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				start := time.Now()
+				m := &machine{served: []*x509.Certificate{
+					{Subject: pkix.Name{CommonName: "nut-upsd"}, NotBefore: start, NotAfter: start.Add(tt.life)},
+					{Subject: pkix.Name{CommonName: "authority"}, NotBefore: start, NotAfter: start.Add(3650 * day)},
+				}}
+				got := watchedCertificate(t, m, time.Duration(tt.first+2)*day)
+				if len(got) != 3 {
+					t.Fatalf("told %d times in three days, want 3:\n%s", len(got), strings.Join(got, "\n"))
+				}
+				if want := "time=" + start.Add(time.Duration(tt.first)*day).Format("2006-01-02"); !strings.HasPrefix(got[0], want) {
+					t.Errorf("first told in %q, want %s", got[0], want)
+				}
+				want := `subject="CN=nut-upsd" ends=` + start.Add(tt.life).UTC().Format(time.RFC3339)
+				if !strings.Contains(got[0], "level=ERROR") || !strings.Contains(got[0], "serves ends soon") || !strings.HasSuffix(got[0], want) {
+					t.Errorf("told %q, want an error that ends with %s", got[0], want)
+				}
+			})
+		})
+	}
+}
+
+func TestACertificateNobodyCanSeeIsTold(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		got := watchedCertificate(t, &machine{unseen: errors.New("bad record")}, 0)
+		if len(got) != 1 || !strings.HasSuffix(got[0], `level=WARN msg="cannot see which TLS certificate upsd serves" err="bad record"`) {
+			t.Errorf("told %q", got)
+		}
+	})
+}
+
+// watchedCertificate is what the watch of m's certificate has logged after the
+// time life and an hour.
+func watchedCertificate(t *testing.T, m *machine, life time.Duration) []string {
+	t.Helper()
+	ctx, stop := context.WithTimeout(t.Context(), life+time.Hour)
+	defer stop()
+	var log bytes.Buffer
+	(&Lead{System: m, Log: slog.New(slog.NewTextHandler(&log, nil))}).watchCertificate(ctx)
+	return strings.Split(strings.TrimSpace(log.String()), "\n")
 }

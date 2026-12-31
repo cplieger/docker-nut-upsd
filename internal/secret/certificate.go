@@ -100,17 +100,14 @@ func (c *Certificate) mounted(ctx context.Context) ([]byte, error) {
 	if err := check(data); err != nil {
 		return nil, fmt.Errorf("the mounted certificate %s %w", c.Mounted, err)
 	}
-	if endsSoon(data, time.Now()) {
-		c.Log.Warn("a certificate in the mounted file has expired or expires within a day", "path", c.Mounted)
-	}
 	return data, nil
 }
 
-// own is the image's own PEM, made anew when the kept one is damaged or ends
-// within a day.
+// own is the image's own PEM, made anew when the kept one is damaged or in the
+// last third of its life.
 func (c *Certificate) own(ctx context.Context) ([]byte, error) {
 	kept, err := filesafe.ReadBounded(ctx, c.Kept, maxPEM)
-	if err == nil && check(kept) == nil && !endsSoon(kept, time.Now()) {
+	if err == nil && check(kept) == nil && left(kept) > ownValidity/3 {
 		return kept, nil
 	}
 	data, err := selfSigned(time.Now())
@@ -187,17 +184,14 @@ func blocks(data []byte) (certs []*pem.Block, key *pem.Block) {
 	}
 }
 
-// endsSoon looks at every certificate: upsd sends the whole chain and checks
-// none of it.
-func endsSoon(data []byte, now time.Time) bool {
+// left is how long the first certificate is still good.
+func left(data []byte) time.Duration {
 	certs, _ := blocks(data)
-	for _, b := range certs {
-		cert, err := x509.ParseCertificate(b.Bytes)
-		if err != nil || cert.NotAfter.Before(now.Add(24*time.Hour)) {
-			return true
-		}
+	cert, err := x509.ParseCertificate(certs[0].Bytes)
+	if err != nil {
+		return 0
 	}
-	return false
+	return time.Until(cert.NotAfter)
 }
 
 // Public is data without the private key.

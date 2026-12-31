@@ -5,6 +5,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -110,6 +111,11 @@ func (h *Host) UpsdAnswers(ctx context.Context) bool {
 
 // Fresh reports whether upsd has current data of the UPS.
 func (h *Host) Fresh(ctx context.Context) bool { return h.Upsd.Status(ctx) == nil }
+
+// Certificates are those upsd shows its clients.
+func (h *Host) Certificates(ctx context.Context) ([]*x509.Certificate, error) {
+	return h.Upsd.Certificates(ctx)
+}
 
 // ShareUSB lets the group nut open every USB device there is now.
 func (h *Host) ShareUSB() error {

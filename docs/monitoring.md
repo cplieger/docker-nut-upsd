@@ -49,7 +49,7 @@ The page also carries the exporter's Go runtime and process families (`go_*`, `p
 
 ## Logs
 
-docker-nut-upsd logs every event to its container log. Every line the image writes itself is logfmt with a `level=` field.
+docker-nut-upsd logs every event to its container log. Every line the image writes itself is logfmt with a `level=` field. The first line of a start, `lifecycle.app.started`, names the version, and `docker exec nut-upsd nut-upsd version` prints it too. The lines after it say which parts are on and which are off.
 
 `upsmon` runs a notify script for each event the generated `upsmon.conf` routes to it, and the script logs one `event="<TYPE>"` line per event. The routed events are `ONLINE`, `ONBATT`, `LOWBATT`, `FSD`, `SHUTDOWN`, `COMMOK`, `COMMBAD`, `NOCOMM`, `REPLBATT`, `NOPARENT`, `OFF`, `BYPASS`, `OVER`, `CAL`, `ALARM` and `OTHER`, and the clears `NOTOFF`, `NOTBYPASS`, `NOTOVER`, `NOTCAL` and `NOTALARM`.
 

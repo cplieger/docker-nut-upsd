@@ -67,18 +67,20 @@ func TestOwnCertificateIsKeptAndRenewed(t *testing.T) {
 	if again, _ := os.ReadFile(path); !bytes.Equal(first, again) {
 		t.Error("the second start has another certificate")
 	}
-	old, err := selfSigned(time.Now().Add(-ownValidity))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(c.Kept, old, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := c.Provide(t.Context()); err != nil {
-		t.Fatal(err)
-	}
-	if now, _ := os.ReadFile(path); bytes.Equal(now, old) {
-		t.Error("an expired certificate is served")
+	for age, keeps := range map[time.Duration]bool{ownValidity * 13 / 20: true, ownValidity * 7 / 10: false, ownValidity * 2: false} {
+		old, err := selfSigned(time.Now().Add(-age))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(c.Kept, old, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := c.Provide(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if now, _ := os.ReadFile(path); bytes.Equal(now, old) != keeps {
+			t.Errorf("after %v the certificate is kept: %v, want %v", age, !keeps, keeps)
+		}
 	}
 }
 

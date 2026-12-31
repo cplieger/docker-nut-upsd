@@ -128,6 +128,7 @@ The rule matches every `level=error` line the image's own program writes. It fir
 - a NUT daemon that failed to start or exited later
 - a boot refusal, such as a missing `/dev/bus/usb`, an unmountable D-Bus socket with host shutdown on, or a config or `*.user` override it could not generate or install
 - a certificate or credential it could not provision
+- a TLS certificate that ends soon, once a day until a restart gives `upsd` a new one, as [Security](hardening.md#tls-starttls) explains
 - a comms watchdog whose driver restart failed on any attempt, or that is still restarting from its last fast retry onward
 - a metrics exporter it had to start again
 - an `upsd` that stopped answering the protocol probe, after which the container stops its services and exits
