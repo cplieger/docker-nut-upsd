@@ -245,7 +245,8 @@ func writeConf(ctx context.Context, s *settings.Settings, own map[string][]byte,
 	if s.PowerOffHost {
 		in.ShutdownCommand = programs + powerOffName
 	}
-	log.Info("host shutdown", "enabled", s.PowerOffHost)
+	_, ownUPS := own["ups.conf"]
+	announce(s, ownUPS, log)
 
 	var err error
 	if in.Certificate, err = certificate(ctx, s, install, log); err != nil {
