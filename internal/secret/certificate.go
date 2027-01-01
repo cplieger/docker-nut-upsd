@@ -124,7 +124,7 @@ func (c *Certificate) own(ctx context.Context) ([]byte, error) {
 }
 
 func selfSigned(now time.Time) ([]byte, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return nil, err
 	}
