@@ -14,20 +14,8 @@
 # harness_test.sh beside it are synced from cplieger/ci), so the per-repo scope
 # rationale lives here.
 #
-# WHY THESE TESTS EXIST, and how they differ from tests/smoke.sh: this repo
-# already has a real unit-test suite. tests/smoke.sh sources the four shipped
-# helpers off /usr/local/bin and calls the REAL functions with hostile input —
-# but it runs ONLY inside `docker build` (the Dockerfile test stage), and this
-# image compiles NUT, libmodbus and net-snmp from upstream source natively per
-# arch. So every guard it covers costs a full from-source image build to check,
-# and the guards it does NOT cover are checked nowhere at all.
-#
-# This suite targets production paths that tests/smoke.sh cannot exercise
-# cheaply: fail-closed lifecycle guards, recovery and shutdown state machines,
-# credential and TLS refusals, validation dispatch, and contracts shared by
-# lifecycle.sh, the image health probe, and the alert rules. Positive controls
-# intentionally overlap smoke coverage where a refusal test would otherwise
-# pass against code that rejects every input.
+# These tests hold the alert rules, the compose file, the README and the
+# Dockerfile against each other. The program's own tests are in Go.
 #
 # Each *_test.sh is a separate process, so one test's stubs, traps and shell
 # options cannot leak into another's. All of them run even when an early one

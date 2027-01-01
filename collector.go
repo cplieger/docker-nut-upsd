@@ -6,18 +6,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/cplieger/docker-nut-upsd/internal/upsd"
 	"github.com/cplieger/go/measure/v3"
 )
 
 // metricPrefix prefixes every family name; alerts/promql.yaml reads the prefixed names.
 const metricPrefix = "nut_upsd"
-
-// version is the image release and nutVersion the NUT release it compiles,
-// both stamped by the Dockerfile's go build line.
-var (
-	version    = "dev"
-	nutVersion = "unknown"
-)
 
 // statusFlags are the ups.status tokens a NUT v2.8.5 driver sets
 // (docs/new-drivers.txt "Status data"), ALARM, which NUT adds itself, and ECO,
@@ -58,20 +52,21 @@ var upsVariables = []upsVariable{
 	{"ups.temperature", "ups_temperature_celsius", "UPS temperature.", measure.UnitNone, 1},
 }
 
-// exporter reads upsd and the wrapper's state at scrape time.
+// exporter reads upsd and the leading program's state at scrape time.
 type exporter struct {
 	upsdUp, dataFresh, status            *measure.Desc
 	driverRestarts, parentAlive          *measure.Desc
 	poweroffEnabled, poweroffOK, probeAt *measure.Desc
-	upsd                                 upsdClient
-	state                                wrapperState
+	certificateOK                        *measure.Desc
+	upsd                                 upsd.Client
+	state                                *leadState
 	vars                                 []*measure.Desc
 	hostPoweroff                         bool
 }
 
-func newExporter(upsd upsdClient, state wrapperState, hostPoweroff bool) *exporter {
+func newExporter(server upsd.Client, state *leadState, hostPoweroff bool) *exporter {
 	e := &exporter{
-		upsd:         upsd,
+		upsd:         server,
 		state:        state,
 		hostPoweroff: hostPoweroff,
 		upsdUp:       measure.NewGaugeDesc("upsd_up", "1 when upsd answered the NUT protocol on the last scrape.", measure.UnitNone, nil),
@@ -87,6 +82,8 @@ func newExporter(upsd upsdClient, state wrapperState, hostPoweroff bool) *export
 			"1 when the last D-Bus probe found the host poweroff path usable, 0 when it did not. Served only once a probe has run.", measure.UnitNone, nil),
 		probeAt: measure.NewGaugeDesc("poweroff_path_probe_timestamp_seconds",
 			"Unix time of the last D-Bus poweroff path probe.", measure.UnitSeconds, nil),
+		certificateOK: measure.NewGaugeDesc("certificate_ok",
+			"0 from 30 days before the TLS certificate upsd serves ends, or from the last quarter of a life under 120 days, and 1 before. Served only while upsd serves one.", measure.UnitNone, nil),
 	}
 	for _, v := range upsVariables {
 		e.vars = append(e.vars, measure.NewGaugeDesc(v.metric, v.help, v.unit, nil))
@@ -98,7 +95,7 @@ func newExporter(upsd upsdClient, state wrapperState, hostPoweroff bool) *export
 func (e *exporter) register(reg *measure.Registry) error {
 	descs := append([]*measure.Desc{
 		e.upsdUp, e.dataFresh, e.status, e.driverRestarts, e.parentAlive,
-		e.poweroffEnabled, e.poweroffOK, e.probeAt,
+		e.poweroffEnabled, e.poweroffOK, e.probeAt, e.certificateOK,
 	}, e.vars...)
 	return reg.Register(measure.NewCollector(e.collect, descs...))
 }
@@ -119,8 +116,8 @@ func registerBuildInfo(reg *measure.Registry) error {
 func (e *exporter) collect(ctx context.Context, em *measure.Emitter) error {
 	// A failed read still returns nil: ups_data_fresh at 0 reports it, and
 	// returning the error would serve the last run's ups_status flags again.
-	vars, err := e.upsd.listVars(ctx)
-	em.Emit(e.upsdUp, boolValue(err == nil || errors.Is(err, errUPSData)))
+	vars, err := e.upsd.Vars(ctx)
+	em.Emit(e.upsdUp, boolValue(err == nil || errors.Is(err, upsd.ErrNoData)))
 	em.Emit(e.dataFresh, boolValue(err == nil))
 	if err == nil {
 		e.emitStatus(em, vars["ups.status"])
@@ -131,14 +128,18 @@ func (e *exporter) collect(ctx context.Context, em *measure.Emitter) error {
 		}
 	}
 
-	em.Emit(e.driverRestarts, float64(e.state.driverRestarts()))
-	if alive, recorded := e.state.upsmonParent(); recorded {
-		em.Emit(e.parentAlive, boolValue(alive))
+	state := e.state.now()
+	em.Emit(e.driverRestarts, float64(state.DriverRestarts))
+	if state.Upsmon != nil {
+		em.Emit(e.parentAlive, boolValue(*state.Upsmon))
 	}
 	em.Emit(e.poweroffEnabled, boolValue(e.hostPoweroff))
-	if ok, at, found := e.state.poweroffPath(); found {
-		em.Emit(e.poweroffOK, boolValue(ok))
-		em.Emit(e.probeAt, float64(at.Unix()))
+	if state.PowerOffPath != nil {
+		em.Emit(e.poweroffOK, boolValue(*state.PowerOffPath))
+		em.Emit(e.probeAt, float64(state.PowerOffAsked.Unix()))
+	}
+	if state.CertificateOK != nil {
+		em.Emit(e.certificateOK, boolValue(*state.CertificateOK))
 	}
 	return nil
 }

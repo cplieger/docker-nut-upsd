@@ -41,6 +41,9 @@ nut_upsd_poweroff_path_ok 1
 # HELP nut_upsd_poweroff_path_probe_timestamp_seconds Unix time of the last D-Bus poweroff path probe.
 # TYPE nut_upsd_poweroff_path_probe_timestamp_seconds gauge
 nut_upsd_poweroff_path_probe_timestamp_seconds 1800000000
+# HELP nut_upsd_certificate_ok 0 from 30 days before the TLS certificate upsd serves ends, or from the last quarter of a life under 120 days, and 1 before. Served only while upsd serves one.
+# TYPE nut_upsd_certificate_ok gauge
+nut_upsd_certificate_ok 1
 # HELP nut_upsd_battery_charge_ratio Battery charge, 0 to 1.
 # TYPE nut_upsd_battery_charge_ratio gauge
 nut_upsd_battery_charge_ratio 0.87

@@ -115,3 +115,15 @@ groups:
             non-interactive poweroff, so a forced shutdown would leave the
             host running. The container log's probe line names the bus socket
             or the host polkit policy.
+      # Served only while upsd serves a certificate.
+      - alert: NutUpsdCertificateEnding
+        expr: nut_upsd_certificate_ok == 0
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "upsd's TLS certificate ends soon ({{ $labels.instance }})"
+          description: >
+            Clients that check the certificate lose the UPS when it ends. Renew
+            the file if you mounted one, then restart the container. Its log
+            names the certificate and its end.

@@ -66,7 +66,7 @@ services:
 2. If no Synology NAS will use this server, change `API_PASSWORD` to a password of 12 characters or more. If a Synology NAS will use this server, keep `API_USER`, `API_PASSWORD` and `UPS_NAME` as they are. It logs in only as `monuser` with `secret`, to a UPS named `ups`.
 3. Run `docker compose up -d`.
 
-Run `docker logs nut-upsd`. You should see `NUT services started; supervising upsmon`. If you see `upsdrvctl start failed or timed out at boot`, the driver could not reach the UPS. Check `UPS_DRIVER` and the USB cable.
+Run `docker logs nut-upsd`. You should see `NUT services started; supervising upsmon`. If you see `UPS driver start failed or timed out`, the driver could not reach the UPS. Check `UPS_DRIVER` and the USB cable.
 
 ## Connecting your other machines
 

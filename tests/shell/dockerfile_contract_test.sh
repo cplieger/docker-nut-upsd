@@ -269,20 +269,16 @@ runtime_stage=$(awk '
 exposed_ports=$(awk '
   $1 == "EXPOSE" { for (i = 2; i <= NF; i++) print $i }
 ' <<<"$runtime_stage" | sort)
-entrypoint_port=$(sed -n \
-  's/^: "[$]{API_PORT:=\([0-9][0-9]*\)}"$/\1/p' \
-  "$REPO_ROOT/entrypoint.sh")
-metrics_port=$(sed -n \
-  's/^: "[$]{METRICS_PORT:=\([0-9][0-9]*\)}"$/\1/p' \
-  "$REPO_ROOT/entrypoint.sh")
+api_port=$(sed -n 's/.*r\.whole("API_PORT", \([0-9][0-9]*\),.*/\1/p' "$REPO_ROOT/internal/settings/settings.go" | head -n 1)
+metrics_port=$(sed -n 's/.*r\.whole("METRICS_PORT", \([0-9][0-9]*\),.*/\1/p' "$REPO_ROOT/internal/settings/settings.go")
 
-if [ "$(printf '%s\n' "$entrypoint_port" | grep -c .)" -eq 1 ] \
+if [ "$(printf '%s\n' "$api_port" | grep -c .)" -eq 1 ] \
   && [ "$(printf '%s\n' "$metrics_port" | grep -c .)" -eq 1 ] \
-  && [ "$exposed_ports" = "$(printf '%s\n' "$entrypoint_port" "$metrics_port" | sort)" ]; then
-  ok "runtime image exposes its API_PORT ($entrypoint_port) and METRICS_PORT ($metrics_port) defaults and nothing else"
+  && [ "$exposed_ports" = "$(printf '%s\n' "$api_port" "$metrics_port" | sort)" ]; then
+  ok "runtime image exposes its API_PORT ($api_port) and METRICS_PORT ($metrics_port) defaults and nothing else"
 else
   no 'EXPOSE/API_PORT/METRICS_PORT contract' \
-    "EXPOSE=$(tr '\n' ' ' <<<"${exposed_ports:-missing}") API_PORT default=${entrypoint_port:-missing} METRICS_PORT default=${metrics_port:-missing}"
+    "EXPOSE=$(tr '\n' ' ' <<<"${exposed_ports:-missing}") API_PORT default=${api_port:-missing} METRICS_PORT default=${metrics_port:-missing}"
 fi
 
 runtime_env=$(grep -v '^[[:space:]]*#' <<<"$runtime_stage")

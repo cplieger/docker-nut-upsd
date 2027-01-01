@@ -16,8 +16,8 @@ set -u
 new_workdir >/dev/null
 
 ALERTS="${ALERTS:-$REPO_ROOT/alerts/logql.yaml}"
-NOTIFY="${NOTIFY:-$REPO_ROOT/nut-notify.sh}"
-ENTRYPOINT_FILE="${ENTRYPOINT_FILE:-$REPO_ROOT/entrypoint.sh}"
+LEAD="${LEAD:-$REPO_ROOT/internal/lead/lead.go}"
+SETTINGS="${SETTINGS:-$REPO_ROOT/internal/settings/settings.go}"
 
 # rule_expr <alert> -> the rule's expression, one source line per line.
 rule_expr() {
@@ -70,22 +70,22 @@ leg_spec() {
   printf '%s|%s|%s|%s|%s|%s\n' "$kind" "$events" "$raise" "$reset" "$window" "$compare"
 }
 
-# event_line <event> -> the line nut-notify.sh writes for the event.
+# event_line <event> -> the line notify writes for the event (notify.go, whose own
+# test pins the form).
 event_line() {
-  NOTIFYTYPE="$1" UPSNAME='ups@127.0.0.1:3493' sh "$NOTIFY" "UPS ups status" 2>&1
+  printf 'level=warn msg="UPS event" event="%s" ups="ups" detail="UPS ups status"\n' "$1"
 }
 
-# The start line the entrypoint writes before it launches upsmon, read from
-# the entrypoint itself.
-start_msg=$(sed -n 's/^printf '"'"'level=info msg="\(starting upsmon\)"\\n'"'"' >&2$/\1/p' "$ENTRYPOINT_FILE")
-start_at=$(grep -n '^printf '"'"'level=info msg="starting upsmon"' "$ENTRYPOINT_FILE" | cut -d: -f1)
-upsmon_at=$(grep -n '^/usr/sbin/upsmon -F &$' "$ENTRYPOINT_FILE" | cut -d: -f1)
+# The start line the program writes before it launches upsmon, read from it.
+start_msg=$(sed -n 's/^	l\.Log\.Info("\(starting upsmon\)").*/\1/p' "$LEAD")
+start_at=$(grep -n '^	l\.Log\.Info("starting upsmon")' "$LEAD" | cut -d: -f1)
+upsmon_at=$(grep -n 'l\.System\.StartUpsmon()' "$LEAD" | cut -d: -f1)
 if [ -z "$start_msg" ] || [ -z "$start_at" ] || [ -z "$upsmon_at" ]; then
-  printf 'harness error: the upsmon start line or the upsmon launch was not found in %s\n' "$ENTRYPOINT_FILE" >&2
+  printf 'harness error: the upsmon start line or the upsmon launch was not found in %s\n' "$LEAD" >&2
   exit 1
 fi
 [ "$start_at" -lt "$upsmon_at" ] \
-  && ok "the entrypoint logs \"$start_msg\" before it launches upsmon, so the reset precedes every upsmon event" \
+  && ok "the program logs \"$start_msg\" before it launches upsmon, so the reset precedes every upsmon event" \
   || no 'start line order' "start line at $start_at, upsmon launch at $upsmon_at"
 start_line="level=info msg=\"$start_msg\""
 
@@ -226,10 +226,9 @@ timeline "$f" "0:BYPASS" "60:OVER" "120:NOTOVER"
 expect firing NutUpsdProtectionDegraded "$f" 180 'NutUpsdProtectionDegraded holds BYPASS after OVER clears'
 
 # --- 3. REPLBATT has no clear and repeats every RBWARNTIME ------------------------
-# shellcheck disable=SC2016 # matches the literal ${RBWARNTIME:=...} default line
-rbwarntime=$(sed -n 's/^: "${RBWARNTIME:=\([0-9][0-9]*\)}"$/\1/p' "$ENTRYPOINT_FILE")
+rbwarntime=$(sed -n 's/.*r\.whole("RBWARNTIME", \([0-9][0-9]*\),.*/\1/p' "$SETTINGS")
 if [ -z "$rbwarntime" ]; then
-  printf 'harness error: no RBWARNTIME default in %s\n' "$ENTRYPOINT_FILE" >&2
+  printf 'harness error: no RBWARNTIME default in %s\n' "$SETTINGS" >&2
   exit 1
 fi
 f="$WORK/t-rb"

@@ -41,6 +41,7 @@ The exporter matches each path exactly. Point your scraper at `/metrics`: anothe
 | `nut_upsd_host_poweroff_enabled` | gauge | none | `1` when `SHUTDOWN_ON_BATTERY_CRITICAL=true` |
 | `nut_upsd_poweroff_path_ok` | gauge | none | `1` when the last D-Bus check found the host poweroff path usable. Served once a check has run |
 | `nut_upsd_poweroff_path_probe_timestamp_seconds` | gauge | none | Unix time of the last D-Bus check |
+| `nut_upsd_certificate_ok` | gauge | none | `0` from 30 days before the TLS certificate `upsd` serves ends, or from the last quarter of a life under 120 days, and `1` before. Served only while `upsd` serves one |
 | `nut_upsd_build_info` | gauge | `version`, `nut_version` | always `1`. `version` is the image release and `nut_version` the NUT release it runs, for a query to join on |
 
 The `flag` label carries one `ups.status` word: `OL`, `OB`, `LB`, `HB`, `RB`, `CHRG`, `DISCHRG`, `BYPASS`, `CAL`, `OFF`, `OVER`, `TRIM`, `BOOST`, `FSD`, `ALARM` or `ECO`. Any other word sets `OTHER`. The UPS variables are served only while the data is fresh and only for the variables your UPS reports, and the percentages NUT reports are served as ratios.
@@ -49,7 +50,7 @@ The page also carries the exporter's Go runtime and process families (`go_*`, `p
 
 ## Logs
 
-docker-nut-upsd logs every event to its container log. Every line the image writes itself is logfmt with a `level=` field.
+docker-nut-upsd logs every event to its container log. Every line the image writes itself is logfmt with a `level=` field. The first line of a start, `lifecycle.app.started`, names the version, and `docker exec nut-upsd nut-upsd version` prints it too. The lines after it say which parts are on and which are off.
 
 `upsmon` runs a notify script for each event the generated `upsmon.conf` routes to it, and the script logs one `event="<TYPE>"` line per event. The routed events are `ONLINE`, `ONBATT`, `LOWBATT`, `FSD`, `SHUTDOWN`, `COMMOK`, `COMMBAD`, `NOCOMM`, `REPLBATT`, `NOPARENT`, `OFF`, `BYPASS`, `OVER`, `CAL`, `ALARM` and `OTHER`, and the clears `NOTOFF`, `NOTBYPASS`, `NOTOVER`, `NOTCAL` and `NOTALARM`.
 
@@ -80,6 +81,7 @@ The first six alerts below are in the `nut-upsd-events` group. The next seven ar
 | `NutUpsdProtectionDegraded` | a `CAL`, `BYPASS` or `OVER` event with no clear after it, so the UPS is calibrating, no longer protects the load, or is overloaded | warning |
 | `NutUpsdProtectionUnavailable` | `NOPARENT` repeats, or `OFF` has no `NOTOFF` after it, so a forced shutdown cannot power off the host, or the UPS is off | warning |
 | `NutUpsdPowerOffPathBroken` | the D-Bus check logs `unreachable`. Host shutdown is on, but a forced shutdown could not power off the host right now | warning |
+| `NutUpsdCertificateEnding` | the TLS certificate `upsd` serves ends within 30 days, or is in the last quarter of a life under 120 days. Clients that check it lose the UPS when it ends | warning |
 | `NutUpsdDown` | the scrape of the exporter failed or found no target for 5 minutes | warning |
 
 The rules for `NutUpsdPowerOffPathBroken` and `NutUpsdPowerOffFailed` need `SHUTDOWN_ON_BATTERY_CRITICAL=true`, and `DBUS_PROBE_INTERVAL=0` turns off only the first one. `NutUpsdOnBattery`'s log rule holds for at most its range. The range is 6 hours, so follow a longer outage with the metric rule, which holds while the UPS reports `OB`. Each metric rule fires while the exporter serves its flag or value, and holds until the UPS reports it cleared. While the data is stale the exporter serves no flag, so the flag rules resolve and `NutUpsdCommsLost` takes over.
@@ -115,7 +117,7 @@ The dashboard is versioned with the image, and the `grafana-dashboard.json` of r
 
 **What ready means.** `upsd` answers the NUT protocol within 3 seconds, so your NUT clients on port 3493 are served. `/readyz` stays 200 while the UPS data is stale or the driver is not connected, because `upsd` still answers its clients and they see that state themselves. That is what `/healthz` reports. It answers 503 at boot until `upsd` starts, whenever `upsd` refuses connections or does not answer, and from the moment the container starts to stop, before it stops `upsd`. A check already waiting on `upsd` when the stop begins also answers 503.
 
-**Docker health.** The image checks itself every 30 seconds with `upsc <UPS_NAME>@<address>:<API_PORT> ups.status`, which asks `upsd` inside the container for the UPS status, on `API_ADDRESS` or on loopback for the default `0.0.0.0`. Docker marks the container unhealthy after 3 failures, and allows 135 seconds after a start. Docker's health status notifies nobody on its own, and Docker does not restart an unhealthy container. The comms watchdog restarts the driver after `COMMS_RECOVERY_TIMEOUT` seconds of stale data, and the container exits when `upsd` stops answering for about a minute, as [How docker-nut-upsd works](how-it-works.md) explains.
+**Docker health.** The image checks itself every 30 seconds with `nut-upsd health`, which asks `upsd` inside the container for the UPS status, on `API_ADDRESS` or on loopback for the default `0.0.0.0`. Docker marks the container unhealthy after 3 failures, and allows 135 seconds after a start. Docker's health status notifies nobody on its own, and Docker does not restart an unhealthy container. The comms watchdog restarts the driver after `COMMS_RECOVERY_TIMEOUT` seconds of stale data, and the container exits when `upsd` stops answering for about a minute, as [How docker-nut-upsd works](how-it-works.md) explains.
 
 **Who is told.**
 

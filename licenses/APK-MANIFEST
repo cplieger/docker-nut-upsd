@@ -24,7 +24,6 @@ libuuid
 musl
 musl-utils
 ncurses-terminfo-base
-openssl
 scanelf
 setarch
 skalibs-libs

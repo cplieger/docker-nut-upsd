@@ -6,13 +6,15 @@ This page explains what runs inside the container, how it recovers a UPS that st
 
 One container runs three NUT programs that normally deploy separately. They are the UPS driver, the `upsd` server that answers clients on port 3493, and the `upsmon` monitor that starts the shutdown. Unless `METRICS_PORT=0`, a small exporter also runs beside them and reads `upsd` at each scrape of its metrics page. NUT, libmodbus and Net-SNMP are compiled from pinned upstream sources on Alpine Linux.
 
-At each start the entrypoint checks every setting except `ALLOWED_HOSTS`, writes NUT's config files from them, and starts the exporter, then the driver, then `upsd`, then `upsmon`. An exporter that cannot listen on its address stops the boot, and one that exits later is started again. The entrypoint waits up to 90 seconds for the driver and 30 seconds for `upsd`. A daemon that fails to start inside its bound stops the boot, and the container exits with a non-zero code. The exporter reads `ALLOWED_HOSTS` itself, drops a bad entry and still starts, as [The metrics port](configuration.md#the-metrics-port) shows.
+One program, `nut-upsd`, leads them. At each start it checks every setting except `ALLOWED_HOSTS`, writes NUT's config files from them, and starts the exporter, then the driver, then `upsd`, then `upsmon`. An exporter that cannot listen on its address stops the boot, and one that exits later is started again. It waits up to 90 seconds for the driver and 30 seconds for `upsd`. A daemon that fails to start inside its limit stops the start, and the container exits with a non-zero code. The exporter reads `ALLOWED_HOSTS` itself, drops a bad entry and still starts, as [The metrics port](configuration.md#the-metrics-port) shows.
 
-On `SIGTERM` the container stops the watchdog, the D-Bus check, the exporter and every NUT daemon before it exits.
+On `SIGTERM` the container stops the watchdog and the D-Bus check, then `upsmon`, `upsd` and the driver, and exits within 9 seconds.
+
+The driver and `upsd` write to the container's log through the program, as `level=info` lines with `program=driver` or `program=upsd`. Words that a driver repeats stand there once an hour, with how often they came in between, such as `repeated=39`. When the driver ends, a last line has the rest. A number that grows can mean a bad cable. The lines of `upsmon` appear as it writes them.
 
 ## When the container exits on purpose
 
-- A daemon fails to start at boot. The log names it, such as `upsdrvctl start failed or timed out at boot`.
+- A daemon fails to start at boot. The log names it, such as `UPS driver start failed or timed out`.
 - `upsd` stops answering for about a minute, four failed checks 15 seconds apart. The log shows `upsd unresponsive; stopping services and exiting so the restart policy rebuilds the stack`.
 - The monitor runs the shutdown command after a forced shutdown and exits. With host shutdown off, the restart policy starts the container again until mains power returns.
 
@@ -20,7 +22,7 @@ In each case the restart policy decides what happens next. A restart starts from
 
 ## Healthcheck
 
-The built-in healthcheck runs `upsc` against `upsd` every 30 seconds, on the configured listen address, or on the loopback address for the default `API_ADDRESS=0.0.0.0`. It checks that the driver is talking to the UPS. It turns unhealthy when the UPS is disconnected, the driver failed to start, or `upsd` stops responding, and healthy again once the driver reaches the UPS. Health is a live check every time, never a stored result.
+The built-in healthcheck, `nut-upsd health`, asks `upsd` for the UPS's status every 30 seconds, on the configured listen address, or on the loopback address for the default `API_ADDRESS=0.0.0.0`. It checks that the driver is talking to the UPS. It turns unhealthy when the UPS is disconnected, the driver failed to start, or `upsd` stops responding, and healthy again once the driver reaches the UPS. Health is a live check every time, never a stored result.
 
 The comms watchdog below drives that recovery, so the unhealthy window lasts about `COMMS_RECOVERY_TIMEOUT` seconds rather than until you recreate the container.
 

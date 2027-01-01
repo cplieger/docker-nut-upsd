@@ -10,6 +10,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/cplieger/docker-nut-upsd/internal/lead"
+	"github.com/cplieger/docker-nut-upsd/internal/upsd"
 )
 
 func readyzStatus(t *testing.T, method, addr string) int {
@@ -107,20 +110,20 @@ func TestReadyzTurnsNotReadyWhenUpsdStops(t *testing.T) {
 	}
 }
 
-// PID 1 writes the drain file when it enters teardown, and from then on the
+// The leading program says when it begins to stop, and from then on the
 // container is leaving service, whatever upsd still answers.
 func TestReadyzIsNotReadyOnceTeardownStarts(t *testing.T) {
 	upsd := newFakeUpsd(t, "ups")
 	upsd.set([][2]string{{"ups.status", "OL"}}, "")
-	dir := t.TempDir()
-	addr := startExporterUntil(t, context.Background(), upsd.ln.Addr().String(), dir, io.Discard)
+	state := &leadState{}
+	addr := startExporterUntil(t, context.Background(), upsd.ln.Addr().String(), state, io.Discard)
 
 	if code := readyzStatus(t, http.MethodGet, addr); code != http.StatusOK {
 		t.Fatalf("GET /readyz = %d, want 200 before teardown", code)
 	}
-	writeState(t, dir, drainFile, "1")
+	state.last.Store(&lead.State{Stopping: true})
 	if code := readyzStatus(t, http.MethodGet, addr); code != http.StatusServiceUnavailable {
-		t.Errorf("GET /readyz after the drain file = %d, want 503", code)
+		t.Errorf("GET /readyz once the container stops = %d, want 503", code)
 	}
 }
 
@@ -129,18 +132,18 @@ func TestReadyzIsNotReadyOnceTeardownStarts(t *testing.T) {
 func TestReadyzInFlightAcrossShutdownIsNotReady(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		start func(dir string, stop context.CancelFunc)
+		start func(state *leadState, stop context.CancelFunc)
 	}{
-		{name: "drain file", start: func(dir string, _ context.CancelFunc) { writeState(t, dir, drainFile, "1") }},
-		{name: "SIGTERM", start: func(_ string, stop context.CancelFunc) { stop() }},
+		{name: "the leading program's word", start: func(state *leadState, _ context.CancelFunc) { state.last.Store(&lead.State{Stopping: true}) }},
+		{name: "SIGTERM", start: func(_ *leadState, stop context.CancelFunc) { stop() }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			upsd := newFakeUpsd(t, "ups")
 			upsd.set([][2]string{{"ups.status", "OL"}}, "")
-			dir := t.TempDir()
+			state := &leadState{}
 			ctx, stop := context.WithCancel(t.Context())
 			defer stop()
-			addr := startExporterUntil(t, ctx, upsd.ln.Addr().String(), dir, io.Discard)
+			addr := startExporterUntil(t, ctx, upsd.ln.Addr().String(), state, io.Discard)
 
 			held, release := upsd.holdNextReply()
 			defer release()
@@ -159,7 +162,7 @@ func TestReadyzInFlightAcrossShutdownIsNotReady(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("the probe never reached upsd")
 			}
-			tc.start(dir, stop)
+			tc.start(state, stop)
 			release()
 			if code := <-codes; code != http.StatusServiceUnavailable {
 				t.Errorf("GET /readyz in flight across shutdown = %d, want 503", code)
@@ -235,7 +238,7 @@ func TestReadyzStaysReadyOnAnErrReplyWithExtra(t *testing.T) {
 // answers before the client gives up.
 func TestReadyzIsNotReadyWhenThePeerIsSilent(t *testing.T) {
 	addr := startExporter(t, linePeer(t, ""))
-	client := &http.Client{Timeout: upsdTimeout + 3*time.Second}
+	client := &http.Client{Timeout: upsd.Timeout + 3*time.Second}
 	resp, err := client.Get("http://" + addr + "/readyz")
 	if err != nil {
 		t.Fatalf("GET /readyz with a silent peer: %v", err)

@@ -287,3 +287,21 @@ groups:
             (default 300), got no logind answer that permits a non-interactive
             poweroff. A forced shutdown would leave the host running. The
             detail field points at the bus socket or the host polkit policy.
+      # The program repeats its line once a day, and a start begins anew.
+      - alert: NutUpsdCertificateEnding
+        expr: |
+          last_over_time(
+            {container="nut-upsd"}
+            | logfmt | msg=~"the TLS certificate upsd serves ends soon.*" or msg="starting upsmon"
+            | label_format raised=`{{ if eq .msg "starting upsmon" }}0{{ else }}1{{ end }}`
+            | unwrap raised [26h]
+          ) by (container) == 1
+        for: 0m
+        labels:
+          severity: warning
+        annotations:
+          summary: "upsd's TLS certificate ends soon ({{ $labels.container }})"
+          description: >
+            Clients that check the certificate lose the UPS when it ends. Renew
+            the file if you mounted one, then restart the container. The line
+            names the certificate and its end.

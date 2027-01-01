@@ -64,7 +64,7 @@ This is a state rule. `upsmon` repeats `NOCOMM` every `NOCOMMWARNTIME` seconds w
 
 ## NutUpsdCommsRepaired
 
-This is a transition rule. `lifecycle.sh` writes the record once per watchdog-repaired outage, when comms return, and only after at least one driver restart. So one record means the watchdog restarted the driver and comms came back. The rule alerts on the first repair rather than waiting for a second outage, because `stale_secs` and `restarts` already carry the whole outage. A recovery with `COMMS_WATCHDOG=false`, or one the UPS made without a driver restart, writes no record and is outside this rule.
+This is a transition rule. The watchdog writes the record once per watchdog-repaired outage, when comms return, and only after at least one driver restart. So one record means the watchdog restarted the driver and comms came back. The rule alerts on the first repair rather than waiting for a second outage, because `stale_secs` and `restarts` already carry the whole outage. A recovery with `COMMS_WATCHDOG=false`, or one the UPS made without a driver restart, writes no record and is outside this rule.
 
 The alert resolves 6 hours after the record. That is the widest range in the `nut-upsd-events` group, and its query cost on a live ruler has not been measured. If the cost matters, shorten it or raise the group interval. The rule does not group by `container`, because the message reads `stale_secs` and `restarts` from the matched series. Two repairs in one window alert separately only when those values differ.
 
@@ -108,6 +108,10 @@ The probe asks logind `CanPowerOff` over the mounted system bus. A good answer p
 
 Read the detail field. A missing socket or a bus error points at `/run/dbus/system_bus_socket` or the host D-Bus daemon. An authorisation answer points at the host's polkit decision for `org.freedesktop.login1.power-off`. A user-namespace remap is a common cause, because the sender loses the euid-0 shortcut. The shipped power-off policy then asks for admin authentication, which a non-interactive call cannot supply.
 
+## NutUpsdCertificateEnding
+
+This is a state rule. Once a day the program looks at the certificate `upsd` read when it started, and repeats its line while that one ends soon. The log rule reads the last such line or start within 26 hours, so it holds until a restart. The metric rule reads `nut_upsd_certificate_ok`. `upsd` reads a certificate only when it starts, so a renewed file needs a restart of the container. [Security](hardening.md#tls-starttls) says when the image renews its own.
+
 ## NutUpsdPowerOffFailed
 
 This is a transition rule, written once per forced-shutdown attempt. Either every D-Bus `PowerOff` attempt failed, or logind accepted the request and then stopped reporting a pending poweroff while the container was still running. So the host kept running while the UPS was about to stop supplying it. The example restart policy starts monitoring again, so a UPS that stays critical makes another attempt. The alert then fires about once per container life until mains power returns.
@@ -122,20 +126,20 @@ If logind first accepted the request, the detail field carries the `PreparingFor
 
 ## NutUpsdContainerError
 
-The rule matches every `level=error` line the image writes from its entrypoint, validation, config generation, credential and TLS setup, and lifecycle helpers. It fires with no `NOTIFYCMD` wired and with host shutdown off. The lines include:
+The rule matches every `level=error` line the image's own program writes. It fires with no `NOTIFYCMD` wired and with host shutdown off. The lines include:
 
 - an environment variable it refused
 - a NUT daemon that failed to start or exited later
 - a boot refusal, such as a missing `/dev/bus/usb`, an unmountable D-Bus socket with host shutdown on, or a config or `*.user` override it could not generate or install
 - a certificate or credential it could not provision
+- a TLS certificate that ends soon, once a day until a restart gives `upsd` a new one, as [Security](hardening.md#tls-starttls) explains
 - a comms watchdog whose driver restart failed on any attempt, or that is still restarting from its last fast retry onward
-- a pidfile PID it refused to kill
-- a background worker it had to respawn
+- a metrics exporter it had to start again
 - an `upsd` that stopped answering the protocol probe, after which the container stops its services and exits
 - a forced-shutdown path record
 
 An abort exits the container, so the restart policy retries it and the line repeats while the UPS goes unmonitored. The image healthcheck confirms neither kind of abort. A boot refusal exits inside the start period, and a teardown after boot exits before enough probes fail to mark the container unhealthy. The probe interval, retry count and start period are the `HEALTHCHECK` values in the Dockerfile.
 
-The rule is a net under the others and overlaps them. A broken D-Bus poweroff path also fires `NutUpsdPowerOffPathBroken`, and an unconfirmed host poweroff also fires `NutUpsdPowerOffFailed`. A forced-shutdown path record does not fire `NutUpsdForcedShutdown`, because that rule keys on `event=`, which only `nut-notify.sh` writes and this rule's exclusion drops.
+The rule is a net under the others and overlaps them. A broken D-Bus poweroff path also fires `NutUpsdPowerOffPathBroken`, a certificate that ends soon also fires `NutUpsdCertificateEnding`, and an unconfirmed host poweroff also fires `NutUpsdPowerOffFailed`. A forced-shutdown path record does not fire `NutUpsdForcedShutdown`, because that rule keys on `event=`, which only `nut-notify.sh` writes and this rule's exclusion drops.
 
 If a mounted `upsmon.conf.user` leaves out `NOTIFYCMD`, this warning is the only alert-firing record of a forced shutdown. That holds only while `SHUTDOWNCMD` is still one of the image's `nut-shutdown` scripts. With any other `SHUTDOWNCMD`, a forced shutdown leaves no alert-firing record here, because the `upsmon` parent-exit record is `level=warn`.

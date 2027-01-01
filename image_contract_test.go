@@ -38,16 +38,16 @@ func TestDockerfileStampsTheVersions(t *testing.T) {
 	if len(global) != 1 || !strings.HasPrefix(global[0], "ARG NUT_VERSION=v") {
 		t.Errorf("global ARGs = %q, want only ARG NUT_VERSION=v<version>", global)
 	}
-	for _, s := range []string{"builder", "exporter-builder"} {
+	for _, s := range []string{"builder", "program"} {
 		if !has(s, "ARG NUT_VERSION") {
 			t.Errorf("stage %s does not declare ARG NUT_VERSION", s)
 		}
 	}
-	if !has("exporter-builder", "ARG BUILD_VERSION=dev") {
-		t.Error("stage exporter-builder does not declare ARG BUILD_VERSION=dev")
+	if !has("program", "ARG BUILD_VERSION=dev") {
+		t.Error("stage program does not declare ARG BUILD_VERSION=dev")
 	}
 	var stamps bool
-	for _, l := range stages["exporter-builder"] {
+	for _, l := range stages["program"] {
 		if strings.Contains(l, "go build") &&
 			strings.Contains(l, "-X main.version=${BUILD_VERSION}") &&
 			strings.Contains(l, "-X main.nutVersion=${NUT_VERSION#v}") {

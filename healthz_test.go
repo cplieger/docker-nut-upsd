@@ -6,8 +6,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
@@ -16,12 +14,12 @@ import (
 // startExporter runs the exporter against upsdAddr and returns its listen address once the ready file exists.
 func startExporter(t *testing.T, upsdAddr string) string {
 	t.Helper()
-	return startExporterUntil(t, context.Background(), upsdAddr, t.TempDir(), io.Discard)
+	return startExporterUntil(t, context.Background(), upsdAddr, &leadState{}, io.Discard)
 }
 
-// startExporterUntil is startExporter with the state directory, a context
+// startExporterUntil is startExporter with the state it knows, a context
 // whose end stops the exporter as SIGTERM does, and the writer it logs to.
-func startExporterUntil(t *testing.T, parent context.Context, upsdAddr, dir string, w io.Writer) string {
+func startExporterUntil(t *testing.T, parent context.Context, upsdAddr string, state *leadState, w io.Writer) string {
 	t.Helper()
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -31,10 +29,7 @@ func startExporterUntil(t *testing.T, parent context.Context, upsdAddr, dir stri
 	_ = probe.Close()
 
 	ctx, cancel := context.WithCancel(parent)
-	returned := make(chan error, 1)
-	go func() {
-		returned <- run(ctx, []string{"-listen", addr, "-upsd", upsdAddr, "-ups", "ups", "-state-dir", dir}, newLogger(w))
-	}()
+	ready, returned := begin(ctx, state, w, "-listen", addr, "-upsd", upsdAddr)
 	t.Cleanup(func() {
 		cancel()
 		select {
@@ -43,16 +38,8 @@ func startExporterUntil(t *testing.T, parent context.Context, upsdAddr, dir stri
 			t.Error("run did not return after cancel")
 		}
 	})
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, err := os.Stat(filepath.Join(dir, readyFile)); err == nil {
-			return addr
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no ready file within 5s")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	listens(t, ready, returned)
+	return addr
 }
 
 type healthzBody struct {
@@ -103,6 +90,7 @@ func TestHealthzFollowsTheUPSStatusFreshness(t *testing.T) {
 	}{
 		{name: "fresh status", vars: [][2]string{{"ups.status", "OL"}, {"battery.charge", "100"}}, healthy: true},
 		{name: "fresh status on battery", vars: [][2]string{{"ups.status", "OB DISCHRG LB"}}, healthy: true},
+		{name: "driver has not told everything yet", vars: [][2]string{{"ups.status", "WAIT"}}},
 		{name: "stale data", errCode: "DATA-STALE"},
 		{name: "driver not connected", errCode: "DRIVER-NOT-CONNECTED"},
 		{name: "unknown UPS", errCode: "UNKNOWN-UPS"},

@@ -1,112 +1,80 @@
 package main
 
 import (
-	"bytes"
-	"context"
+	"encoding/json"
+	"io"
 	"os"
-	"path/filepath"
-	"strconv"
-	"strings"
+	"sync/atomic"
 	"time"
 
-	"github.com/cplieger/go/core/filesafe"
+	"github.com/cplieger/docker-nut-upsd/internal/lead"
 )
 
-// The files in the wrapper state directory, one writer each: lifecycle.sh and
-// entrypoint.sh write all but readyFile, which the exporter writes itself
-// (writeReady). Renaming one breaks its writer silently.
-const (
-	driverRestartsFile = "driver-restarts"
-	upsmonPIDFile      = "upsmon.pid"
-	poweroffPathFile   = "poweroff-path"
-	readyFile          = "exporter.ready"
-	drainFile          = "draining"
-)
+// leadState is what the leading program said last. The exporter listens on the
+// network, so it is a process of its own without root's rights, and hears this
+// over a pipe.
+type leadState struct{ last atomic.Pointer[lead.State] }
 
-// maxStateBytes bounds a read of one state file; each holds one short line,
-// so a larger file is not one the shell writers wrote and reads as absent.
-const maxStateBytes = 64
-
-// wrapperState reads the state the image's shell processes record, which no
-// exporter reading upsd can see.
-type wrapperState struct {
-	dir  string
-	proc string
+// follow reads states from r until it ends, with the leading program.
+func (s *leadState) follow(r io.Reader) {
+	for in := json.NewDecoder(r); ; {
+		var state lead.State
+		if in.Decode(&state) != nil {
+			return
+		}
+		s.last.Store(&state)
+	}
 }
 
-// read returns the trimmed content of one state file. A missing file, a
-// symlink as the file itself (the directory path is the image's own),
-// anything but a regular file (a FIFO there does not block the scrape), or one
-// over maxStateBytes reads as absent.
-func (s wrapperState) read(name string) (value string, info os.FileInfo, ok bool) {
-	f, info, err := filesafe.OpenRegularNoFollow(filepath.Join(s.dir, name))
+func (s *leadState) now() lead.State {
+	if state := s.last.Load(); state != nil {
+		return *state
+	}
+	return lead.State{}
+}
+
+// feed is the leading program's end of the pipe to the exporter it started
+// last.
+type feed struct {
+	to    atomic.Pointer[os.File]
+	ready atomic.Bool
+}
+
+// open makes the two pipes of a new exporter: it reads states from the first
+// file and writes to the second once it listens.
+func (f *feed) open() (states, ready *os.File, err error) {
+	states, to, err := os.Pipe()
 	if err != nil {
-		return "", nil, false
+		return nil, nil, err
 	}
-	defer f.Close()
-	data, err := filesafe.ReadBoundedFile(context.Background(), f, maxStateBytes)
+	listens, ready, err := os.Pipe()
 	if err != nil {
-		return "", nil, false
+		return nil, nil, err
 	}
-	return strings.TrimSpace(string(data)), info, true
+	f.ready.Store(false)
+	if old := f.to.Swap(to); old != nil {
+		_ = old.Close()
+	}
+	go func() {
+		defer listens.Close()
+		if n, _ := listens.Read(make([]byte, 1)); n == 1 {
+			f.ready.Store(true)
+		}
+	}()
+	return states, ready, nil
 }
 
-// draining reports whether PID 1 has entered teardown.
-func (s wrapperState) draining() bool {
-	_, _, ok := s.read(drainFile)
-	return ok
-}
-
-// driverRestarts is 0 until the comms watchdog records its first restart.
-func (s wrapperState) driverRestarts() uint64 {
-	v, _, ok := s.read(driverRestartsFile)
-	if !ok {
-		return 0
+// send tells the exporter. One that hangs or is gone loses the news, and hears
+// the state of then when it starts again.
+func (f *feed) send(s lead.State) {
+	to := f.to.Load()
+	if to == nil {
+		return
 	}
-	n, err := strconv.ParseUint(v, 10, 64)
+	line, err := json.Marshal(s)
 	if err != nil {
-		return 0
+		return
 	}
-	return n
-}
-
-// upsmonParent reports whether the PID the entrypoint recorded is a running
-// upsmon; recorded is false until the entrypoint has started upsmon. A zombie
-// counts as dead: the entrypoint has not reaped it yet.
-func (s wrapperState) upsmonParent() (alive, recorded bool) {
-	v, _, ok := s.read(upsmonPIDFile)
-	if !ok {
-		return false, false
-	}
-	pid, err := strconv.Atoi(v)
-	if err != nil || pid < 1 {
-		return false, true
-	}
-	stat, err := os.ReadFile(filepath.Join(s.proc, strconv.Itoa(pid), "stat"))
-	if err != nil {
-		return false, true
-	}
-	comm, state, ok := parseProcStat(stat)
-	return ok && comm == "upsmon" && state != 'Z' && state != 'X', true
-}
-
-// parseProcStat reads the comm and state fields of /proc/<pid>/stat. comm is
-// parenthesised and may itself hold ") ", so it ends at the last ")" (proc(5)).
-func parseProcStat(stat []byte) (comm string, state byte, ok bool) {
-	open := bytes.IndexByte(stat, '(')
-	end := bytes.LastIndexByte(stat, ')')
-	if open < 0 || end < open || end+2 >= len(stat) {
-		return "", 0, false
-	}
-	return string(stat[open+1 : end]), stat[end+2], true
-}
-
-// poweroffPath returns the last D-Bus probe's verdict and when it was
-// recorded; found is false until the probe has run.
-func (s wrapperState) poweroffPath() (ok bool, at time.Time, found bool) {
-	v, info, present := s.read(poweroffPathFile)
-	if !present || (v != "0" && v != "1") {
-		return false, time.Time{}, false
-	}
-	return v == "1", info.ModTime(), true
+	_ = to.SetWriteDeadline(time.Now().Add(time.Second))
+	_, _ = to.Write(append(line, '\n'))
 }

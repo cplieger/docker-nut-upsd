@@ -5,8 +5,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +29,6 @@ func startHeldScrape(t *testing.T) (addr string, stop context.CancelFunc, done <
 	t.Helper()
 	upsd := newFakeUpsd(t, "ups")
 	upsd.set([][2]string{{"ups.status", "OL"}}, "")
-	dir := t.TempDir()
 	probe, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -40,20 +37,8 @@ func startHeldScrape(t *testing.T) (addr string, stop context.CancelFunc, done <
 	_ = probe.Close()
 	ctx, stop := context.WithCancel(t.Context())
 	t.Cleanup(stop)
-	result := make(chan error, 1)
-	go func() {
-		result <- run(ctx, []string{"-listen", addr, "-upsd", upsd.ln.Addr().String(), "-ups", "ups", "-state-dir", dir}, newLogger(io.Discard))
-	}()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		if _, err := os.Stat(filepath.Join(dir, readyFile)); err == nil {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no ready file within 5s")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	ready, result := begin(ctx, &leadState{}, io.Discard, "-listen", addr, "-upsd", upsd.ln.Addr().String())
+	listens(t, ready, result)
 
 	held, release := upsd.holdNextReply()
 	t.Cleanup(release)
