@@ -129,7 +129,7 @@ An unhealthy container means the UPS is unplugged, the driver failed, or the ser
 
 - The log shows `/dev/bus/usb not found`. Put back the two USB lines from the example.
 - The container stops with `env var contains` and a character name. Remove that character from the variable the line names.
-- A scrape or a probe gets `403` with `host_not_allowed`, and the log shows `httpserver: host not allowed` with the `host` it sent. Add that name to `ALLOWED_HOSTS`.
+- A scrape or a probe gets `403` with `host_not_allowed`, and the log shows `httpserver.host.refused` with the `host` it sent. Add that name to `ALLOWED_HOSTS`.
 - With host shutdown off, the container restarts again and again after the battery ran low. That is expected until mains power returns, because `upsmon` exits after each forced shutdown and the container exits with it.
 
 [How docker-nut-upsd works](docs/how-it-works.md) explains the watchdog timing and every planned exit.

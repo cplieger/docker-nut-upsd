@@ -120,9 +120,9 @@ services:
       - "9199:9199"  # only for a scraper on another machine
 ```
 
-The port answers a request that calls it by an IP address or `localhost`. A name in the URL, such as `nut-upsd` in `http://nut-upsd:9199/metrics`, has to be listed. Any other name gets `403` with the code `host_not_allowed`, and the log shows `httpserver: host not allowed` at WARN with the `host` the exporter received, which a proxy in front can have changed. This keeps a web page in your browser from reading the port through a name of its own.
+The port answers a request that calls it by an IP address or `localhost`. A name in the URL, such as `nut-upsd` in `http://nut-upsd:9199/metrics`, has to be listed. Any other name gets `403` with the code `host_not_allowed`, and the log shows `httpserver.host.refused` at WARN with the `host` the exporter received, which a proxy in front can have changed. This keeps a web page in your browser from reading the port through a name of its own.
 
-Each entry is a host name or IP address, with an optional port. Any other entry is dropped, such as `http://nut-upsd`, `10.0.0.0/8` or `*.lan`. The start log shows `httpserver: dropped the ops host entries no Host can match` with the entry's position, counted from 1, never its text. The other entries still apply.
+Each entry is a host name or IP address, with an optional port. Any other entry is dropped, such as `http://nut-upsd`, `10.0.0.0/8` or `*.lan`. The start log shows `httpserver.ops_hosts.dropped` with the entry's position, counted from 1, never its text. The other entries still apply.
 
 ## Host shutdown
 
