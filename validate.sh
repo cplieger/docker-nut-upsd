@@ -319,16 +319,23 @@ _check_optional() {
 
 _check_or_default() {
   [ -n "$2" ] || return 0
-  _dispatch_check "$1" "$2" "$3" 2>/dev/null && return 0
-  unset "$1"
-  _defaulted="$_defaulted $1"
+  _cod_var=$1
+  _cod_value=$2
+  shift 2
+  for _cod_check in "$@"; do
+    _dispatch_check "$_cod_var" "$_cod_value" "$_cod_check" 2>/dev/null && continue
+    unset "$_cod_var"
+    _defaulted="$_defaulted $_cod_var"
+    return 0
+  done
 }
 
-# drop_unusable_tuning: unset what none of these settings can use, so the defaults in
-# entrypoint.sh fill it. At worst a warning or a driver restart comes at another time;
-# nothing here decides when the host goes down, which the settings that do still refuse.
+# drop_unusable_tuning: unset what these settings cannot use, so the defaults in
+# entrypoint.sh fill it. A container that refuses to start over one of them watches no UPS
+# at all. What NUT itself times a shutdown by stays refused (check_required_vars).
 drop_unusable_tuning() {
   _defaulted=""
+  _check_or_default UPS_DESC "${UPS_DESC:-}" control quotes backslash hash
   _check_or_default DBUS_PROBE_INTERVAL "${DBUS_PROBE_INTERVAL:-}" numeric
   _check_or_default NOCOMMWARNTIME "${NOCOMMWARNTIME:-}" numeric
   _check_or_default RBWARNTIME "${RBWARNTIME:-}" numeric
@@ -343,14 +350,13 @@ warn_defaulted() {
   for _wd_var in $_defaulted; do
     _wd_value=''
     eval "_wd_value=\$$_wd_var"
-    printf 'level=warn msg="env var has a value that cannot be used, so its default counts" var=%s default=%s\n' \
+    printf 'level=warn msg="env var has a value that cannot be used, so its default counts" var=%s default="%s"\n' \
       "$_wd_var" "$_wd_value" >&2
   done
 }
 
 check_required_vars() {
   _check UPS_NAME "${UPS_NAME:-}" control quotes brackets identifier
-  _check UPS_DESC "${UPS_DESC:-}" control quotes backslash hash
   _check UPS_DRIVER "${UPS_DRIVER:-}" control identifier
   _check UPS_PORT "${UPS_PORT:-}" control quotes backslash hash nospace
   _check API_USER "${API_USER:-}" control quotes brackets identifier
@@ -380,8 +386,8 @@ check_optional_vars() {
 # canonicalize_validated_values: strip trailing newline bytes (env-file
 # artifacts) from every value whose PRESENTATION may safely change, by
 # assigning it through $(). MUST run BEFORE run_validations: every row runs
-# `control`, so an unstripped trailing LF ends the boot instead of being
-# tolerated. Tolerance is a STRIP rather than a byte allowed through because
+# `control`, so an unstripped trailing LF ends the boot, or costs the value
+# where a default takes its place, instead of being tolerated. Tolerance is a STRIP rather than a byte allowed through because
 # a raw LF would break mid-line config writes (upsmon.conf's MONITOR
 # host:$API_PORT) and cross-field checks (driver_transport matches
 # ${UPS_DRIVER} literally). A no-op for every value with no trailing LF.

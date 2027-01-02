@@ -272,7 +272,7 @@ fi
 # fails that check, and each refusal arm of a check gets its own probe.
 CANARY=pasted-credential-canary
 row_table=$(awk '
-  /^[[:space:]]+_check(_optional)? [A-Z_][A-Z0-9_]* / {
+  /^[[:space:]]+_check(_optional|_or_default)? [A-Z_][A-Z0-9_]* / {
     printf "%s:", $2
     for (i = 4; i <= NF; i++) {
       printf "%s%s", (i == 4 ? "" : ","), $i
@@ -303,6 +303,7 @@ rejected_probes() {
     numeric) printf '%s\n4242424242424\n' "$CANARY" ;;
     positive) printf '%s\n4242424242424\n0000000000000\n' "$CANARY" ;;
     port) printf '%s\n4242424242424\n0000000000000\n4242424\n' "$CANARY" ;;
+    bool) printf '%s\n' "$CANARY" ;;
     port_or_zero | percent) printf '%s\n4242424242424\n4242424\n' "$CANARY" ;;
     *) return 1 ;;
   esac
@@ -365,7 +366,7 @@ network driver UPS_PORT|UPS_PORT must be a host or host:port endpoint for a netw
 METRICS_PORT and API_PORT|METRICS_PORT must differ from API_PORT|4243|METRICS_PORT=4243|API_PORT=4243
 CASES
 
-# --- 12b. a wrong value that cannot move a shutdown takes its default ------------
+# --- 12b. nine wrong values take their default ------------------------------------
 #
 # The boot's own block, from the canonicalizer to the last default, so the order of
 # the three steps is under test too. Loading the passwords is not the subject.
@@ -388,25 +389,39 @@ after_boot() (
   eval "printf '%s' \"\$$1\""
 )
 
-while read -r tuned default good bad; do
-  for value in $bad "$CANARY" "$(printf '7\rx')"; do
+# falls_back NAME DEFAULT VALUE...: each VALUE gives way to DEFAULT, with one warning.
+falls_back() {
+  local tuned=$1 default=$2 value got
+  shift 2
+  for value in "$@"; do
     got=$(after_boot "$tuned" "$value" 2>"$ERR")
-    if [ "$got" = "$default" ] && [ "$(wc -l <"$ERR")" -eq 1 ] \
-      && grep -q "^level=warn .* var=$tuned default=$default$" "$ERR" && ! grep -Fq -e "$CANARY" "$ERR"; then
+    if [ "$got" = "$default" ] && [ "$(cat "$ERR")" = "level=warn msg=\"env var has a value that cannot be used, so its default counts\" var=$tuned default=\"$default\"" ]; then
       ok "$tuned takes $default for a value it cannot use, with one warning"
     else
       no "$tuned default for a wrong value" "value=$value got=$got stderr: $(head -c 300 "$ERR")"
     fi
   done
-  for value in ${good//,/ } UNSET ''; do
-    want=$value
-    [ "${value:-UNSET}" = UNSET ] && want=$default
-    got=$(after_boot "$tuned" "$value" 2>"$ERR")
-    if [ "$got" = "$want" ] && [ ! -s "$ERR" ]; then
-      ok "$tuned is $want for '$value', without a word"
-    else
-      no "$tuned for '$value'" "got=$got stderr: $(head -c 300 "$ERR")"
-    fi
+}
+
+# stays NAME WANT VALUE: VALUE, or UNSET, ends as WANT without a word.
+stays() {
+  local got
+  got=$(after_boot "$1" "$3" 2>"$ERR")
+  if [ "$got" = "$2" ] && [ ! -s "$ERR" ]; then
+    ok "$1 is $2 for '$3', without a word"
+  else
+    no "$1 for '$3'" "got=$got stderr: $(head -c 300 "$ERR")"
+  fi
+}
+
+while read -r tuned default good bad; do
+  read -r -a bad_values <<<"$bad"
+  falls_back "$tuned" "$default" "${bad_values[@]}" "$CANARY" '*' 99999999999999999999 \
+    "$(printf '7\rx')" "$(printf '7\nx')"
+  stays "$tuned" "$default" UNSET
+  stays "$tuned" "$default" ''
+  for value in ${good//,/ }; do
+    stays "$tuned" "$value" "$value"
   done
 done <<'ROWS'
 DBUS_PROBE_INTERVAL 300 0,2147483647 -1 5m 2147483648
@@ -418,8 +433,11 @@ COMMS_RECOVERY_TIMEOUT 90 1,2147483647 0 90s 2147483648
 COMMS_FAST_RETRIES 3 1,2147483647 0 1.5 2147483648
 COMMS_BACKOFF_FACTOR 5 1,2147483647 0 x5 2147483648
 ROWS
+falls_back UPS_DESC 'My UPS' 'the "rack" UPS' 'rack #2' 'rack\2' "$(printf 'a\rb')" "$(printf 'a\nb')"
+stays UPS_DESC 'Rack UPS, 2nd floor (left)' 'Rack UPS, 2nd floor (left)'
+stays UPS_DESC 'My UPS' UNSET
 
-# What decides when the host goes down still stops the start.
+# What NUT times a shutdown by still stops the start.
 for kept in POLLFREQ POLLFREQALERT DEADTIME FINALDELAY HOSTSYNC LOWBATT_PERCENT LOWBATT_RUNTIME; do
   if run_validation_with "$kept=$CANARY" 2>"$ERR"; then
     no "$kept refusal" 'a wrong value started the container'

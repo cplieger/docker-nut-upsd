@@ -4,7 +4,7 @@ The [shared rules](https://github.com/cplieger/.github/blob/main/CONTRIBUTING.md
 
 ## Rules
 
-- A setting the shell checks needs a `_check` row in `check_required_vars` or `check_optional_vars` and an assignment in `canonicalize_validated_values`, both in `validate.sh`. Without the assignment, a value from an env file that ends in a newline stops the container at startup. A setting whose wrong value cannot change when the host powers off takes a `_check_or_default` row in `drop_unusable_tuning` instead, so its default counts and a warning names it.
+- A setting the shell checks needs a `_check` row in `check_required_vars` or `check_optional_vars` and an assignment in `canonicalize_validated_values`, both in `validate.sh`. Without the assignment, a value from an env file that ends in a newline stops the container at startup. When a wrong value opens nothing and deletes nothing, and the setting is none that NUT times a shutdown by, it takes a `_check_or_default` row in `drop_unusable_tuning` instead. Then its default counts and a warning names it.
 - A setting the exporter parses itself, such as `ALLOWED_HOSTS`, takes no row. Go reads it with `os.Getenv` and drops a bad entry instead of stopping the boot.
 - A numeric setting also needs `strip_leading_zeros` before `$(( ))` reads it, as `entrypoint.sh` does for the watchdog settings. The numeric check accepts a leading zero, which `$(( ))` reads as octal, so `08` stops the script and `012` means 10.
 - Every `_check` row takes the `control` check. Add `quotes`, `backslash` and `hash` when `generate-config.sh` writes the value inside double quotes, `brackets` when it names a section, and `nospace` when it is unquoted. A missing check lets a setting inject lines or tokens into a NUT config file.

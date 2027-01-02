@@ -6,9 +6,9 @@ This page lists every setting of docker-nut-upsd and explains the ones whose eff
 
 Every setting is an environment variable in `compose.yaml`. At each start the container checks the values and writes NUT's four config files from them: `ups.conf`, `upsd.conf`, `upsd.users` and `upsmon.conf`. Recreate the container with `docker compose up -d` after a change.
 
-The container refuses to start when a value would break a NUT config file. It rejects control characters everywhere and NUT's config delimiters where the table says so, and the log line names the variable. It also refuses a `METRICS_PORT` outside 0 to 65535 or equal to `API_PORT`, and a `METRICS_ADDRESS` the exporter cannot listen on.
+Most wrong values stop the start, and a `level=error` line names the variable: a control character, one of NUT's config delimiters where the table says so, or a number outside its range. The container also refuses a `METRICS_PORT` outside 0 to 65535 or equal to `API_PORT`, and a `METRICS_ADDRESS` the exporter cannot listen on.
 
-Eight settings take their default instead when their value is wrong, and a `level=warn` line names each: `COMMS_WATCHDOG`, `COMMS_CHECK_INTERVAL`, `COMMS_RECOVERY_TIMEOUT`, `COMMS_FAST_RETRIES`, `COMMS_BACKOFF_FACTOR`, `DBUS_PROBE_INTERVAL`, `NOCOMMWARNTIME` and `RBWARNTIME`. None of them decides when the host powers off.
+Nine settings take their default instead when their value is wrong, and a `level=warn` line names each: `UPS_DESC`, `COMMS_WATCHDOG`, `COMMS_CHECK_INTERVAL`, `COMMS_RECOVERY_TIMEOUT`, `COMMS_FAST_RETRIES`, `COMMS_BACKOFF_FACTOR`, `DBUS_PROBE_INTERVAL`, `NOCOMMWARNTIME` and `RBWARNTIME`. A container that does not start watches no UPS, so these are no reason to stop. Look for that line after a change when you have set `DEADTIME` above `COMMS_RECOVERY_TIMEOUT`, so that the watchdog repairs a lost contact before NUT gives the UPS up. The default of 90 seconds can be too late for that.
 
 ## Every setting
 
@@ -48,7 +48,7 @@ Eight settings take their default instead when their value is wrong, and a `leve
 
 ## Names, passwords and descriptions
 
-- `UPS_DESC` also refuses control bytes. NUT itself drops any byte outside ASCII 0x20 to 0x7F and prints one warning per dropped byte.
+- `UPS_DESC` takes no control bytes either. NUT itself drops any byte outside ASCII 0x20 to 0x7F and prints one warning per dropped byte.
 - `API_USER` is at most 510 bytes. It cannot be `admin` or `local_upsmon`, because the server reserves both names.
 - `API_PASSWORD` and `ADMIN_PASSWORD` refuse `"`, `\` and `#`, because NUT's config parser would change the password. They are at most 501 bytes, and a value that NUT would store as an empty word is refused.
 - `API_PASSWORD_FILE` and `ADMIN_PASSWORD_FILE` decide alone once they are set, and the variable without `_FILE` is ignored with a warning. The file holds the password alone, on one line, with or without a line ending. A file that is missing, unreadable, blank, larger than 4096 bytes or not plain text stops the start, and one that everyone can read is a warning.

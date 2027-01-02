@@ -1202,6 +1202,23 @@ API_ADDRESS|0.0.0.0 4444
 METRICS_ADDRESS|0.0.0.0 9199
 CASES
 
+# The settings that take their default: under this shell too, a value that cannot be used
+# is unset whatever is in it, and no other setting with it.
+for _fb_var in UPS_DESC COMMS_WATCHDOG COMMS_CHECK_INTERVAL COMMS_RECOVERY_TIMEOUT \
+  COMMS_FAST_RETRIES COMMS_BACKOFF_FACTOR DBUS_PROBE_INTERVAL NOCOMMWARNTIME RBWARNTIME; do
+  for _fb_value in "$(printf '7\rx')" "$(printf '7\nx')" '#*'; do
+    if ! (
+      _defaulted=''
+      export "$_fb_var=$_fb_value"
+      drop_unusable_tuning
+      eval "[ -z \"\${$_fb_var+x}\" ]" && [ "$_defaulted" = " $_fb_var" ]
+    ); then
+      err "FAIL: $_fb_var kept a value it cannot use"
+      fail=1
+    fi
+  done
+done
+
 # Bracketed IPv6 must be rejected: bare IPv6 (::1) is the accepted spelling,
 # because upsd_probe_host brackets colon-bearing hosts itself — accepting
 # [::1] would double-bracket the probe ([[::1]]) and break the healthcheck.
