@@ -17,7 +17,7 @@ RULE=$(awk '
 PREFIX_PATTERN=$(printf '%s\n' "$RULE" | sed -n 's/.*|~ `\([^`]*\)`.*/\1/p' | head -1)
 EXCLUSION=$(printf '%s\n' "$RULE" | sed -n 's/.*!= `\([^`]*\)`.*/\1/p' | head -1)
 case "$PREFIX_PATTERN|$EXCLUSION" in
-  '^level=error |msg="UPS event"') ;;
+  '^level=(error |warn msg="env var has a value that cannot be used)|msg="UPS event"') ;;
   *)
     printf 'harness error: unexpected NutUpsdContainerError matcher: prefix=%s exclusion=%s\n' \
       "${PREFIX_PATTERN:-<empty>}" "${EXCLUSION:-<empty>}" >&2
@@ -34,7 +34,7 @@ else
     "expected exactly one hit in nut-notify.sh, got: $exclusion_owners"
 fi
 
-PREFIX=${PREFIX_PATTERN#^}
+PREFIX='level=error '
 bad=""
 seen=0
 while IFS= read -r record; do
@@ -63,6 +63,18 @@ if printf '%s\n' "$notify_line" | grep -Eq -- "$PREFIX_PATTERN" \
   ok 'the forced-shutdown event is excluded while a container-owned error remains matched'
 else
   no 'NutUpsdContainerError event exclusion' "notify=[$notify_line] container=[$container_line]"
+fi
+
+new_workdir >/dev/null
+ENTRYPOINT="$SHELL_ROOT/validate.sh"
+load_function warn_defaulted
+ignored_line=$(_defaulted=' RBWARNTIME' RBWARNTIME=43200 warn_defaulted 2>&1)
+other_warning='level=warn msg="battery percentage threshold disabled; low battery uses the runtime threshold" low_pct=0 low_rt=300'
+if printf '%s\n' "$ignored_line" | grep -Eq -- "$PREFIX_PATTERN" \
+  && ! printf '%s\n' "$other_warning" | grep -Eq -- "$PREFIX_PATTERN"; then
+  ok 'a setting that takes its default rings NutUpsdContainerError, and another warning does not'
+else
+  no 'NutUpsdContainerError and an ignored setting' "line=[$ignored_line]"
 fi
 
 HOSTSYNC_RULE=$(awk '

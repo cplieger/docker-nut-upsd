@@ -122,7 +122,7 @@ If logind first accepted the request, the detail field carries the `PreparingFor
 
 ## NutUpsdContainerError
 
-The rule matches every `level=error` line the image writes from its entrypoint, validation, config generation, credential and TLS setup, and lifecycle helpers. It fires with no `NOTIFYCMD` wired and with host shutdown off. The lines include:
+The rule matches every `level=error` line the image writes from its entrypoint, validation, config generation, credential and TLS setup, and lifecycle helpers. It also matches the `level=warn` line of a setting that [takes its default](configuration.md#where-settings-live), because the container then runs with another value than the one you wrote. It fires with no `NOTIFYCMD` wired and with host shutdown off. The `level=error` lines include:
 
 - an environment variable it refused
 - a NUT daemon that failed to start or exited later

@@ -1202,22 +1202,20 @@ API_ADDRESS|0.0.0.0 4444
 METRICS_ADDRESS|0.0.0.0 9199
 CASES
 
-# The settings that take their default: under this shell too, a value that cannot be used
-# is unset whatever is in it, and no other setting with it.
-for _fb_var in UPS_DESC COMMS_WATCHDOG COMMS_CHECK_INTERVAL COMMS_RECOVERY_TIMEOUT \
-  COMMS_FAST_RETRIES COMMS_BACKOFF_FACTOR DBUS_PROBE_INTERVAL NOCOMMWARNTIME RBWARNTIME; do
-  for _fb_value in "$(printf '7\rx')" "$(printf '7\nx')" '#*'; do
-    if ! (
-      _defaulted=''
-      export "$_fb_var=$_fb_value"
-      drop_unusable_tuning
-      eval "[ -z \"\${$_fb_var+x}\" ]" && [ "$_defaulted" = " $_fb_var" ]
-    ); then
-      err "FAIL: $_fb_var kept a value it cannot use"
-      fail=1
-    fi
-  done
-done
+# The boot's own block of defaults in this shell: five values that cannot be used, and
+# what the config generator gets in their place.
+_fb_block=$(sed -n '/^canonicalize_validated_values$/,/^warn_defaulted$/p' /usr/local/bin/entrypoint.sh)
+if ! _fb_out=$(
+  UPS_DESC='the "rack" #2' COMMS_WATCHDOG=offf DBUS_PROBE_INTERVAL='*' \
+    NOCOMMWARNTIME="$(printf '7\rx')" RBWARNTIME="$(printf '7\nx')" \
+    sh -euc '. /usr/local/bin/validate.sh; load_password_file() { :; }; eval "$1"
+      printf "%s|" "$UPS_DESC" "$COMMS_WATCHDOG" "$DBUS_PROBE_INTERVAL" "$NOCOMMWARNTIME" "$RBWARNTIME"' \
+    sh "$_fb_block" 2>&1
+) || [ "$(printf '%s\n' "$_fb_out" | grep -c '^level=warn ')" -ne 5 ] \
+  || [ "$(printf '%s\n' "$_fb_out" | tail -n 1)" != 'My UPS|true|300|300|43200|' ]; then
+  err "FAIL: five wrong settings did not take their defaults: $_fb_out"
+  fail=1
+fi
 
 # Bracketed IPv6 must be rejected: bare IPv6 (::1) is the accepted spelling,
 # because upsd_probe_host brackets colon-bearing hosts itself — accepting
