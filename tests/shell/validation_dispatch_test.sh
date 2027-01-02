@@ -146,10 +146,10 @@ fi
 # but written with its raw bytes, with nothing failing anywhere. Read both
 # inventories from the production file rather than restating expected names.
 row_vars=$(awk '
-  /^[[:space:]]+_check(_optional)? [A-Z_][A-Z0-9_]* / { print $2 }
+  /^[[:space:]]+_check(_optional|_or_default)? [A-Z_][A-Z0-9_]* / { print $2 }
 ' "$ENTRYPOINT" | sort)
 unchecked_rows=$(awk '
-  /^[[:space:]]+_check(_optional)? [A-Z_][A-Z0-9_]* / && NF < 4 { print NR ":" $0 }
+  /^[[:space:]]+_check(_optional|_or_default)? [A-Z_][A-Z0-9_]* / && NF < 4 { print NR ":" $0 }
 ' "$ENTRYPOINT")
 if [ -z "$unchecked_rows" ]; then
   ok 'every validation row names at least one check'
@@ -272,7 +272,7 @@ fi
 # fails that check, and each refusal arm of a check gets its own probe.
 CANARY=pasted-credential-canary
 row_table=$(awk '
-  /^[[:space:]]+_check(_optional)? [A-Z_][A-Z0-9_]* / {
+  /^[[:space:]]+_check(_optional|_or_default)? [A-Z_][A-Z0-9_]* / {
     printf "%s:", $2
     for (i = 4; i <= NF; i++) {
       printf "%s%s", (i == 4 ? "" : ","), $i
@@ -303,6 +303,7 @@ rejected_probes() {
     numeric) printf '%s\n4242424242424\n' "$CANARY" ;;
     positive) printf '%s\n4242424242424\n0000000000000\n' "$CANARY" ;;
     port) printf '%s\n4242424242424\n0000000000000\n4242424\n' "$CANARY" ;;
+    bool) printf '%s\n' "$CANARY" ;;
     port_or_zero | percent) printf '%s\n4242424242424\n4242424\n' "$CANARY" ;;
     *) return 1 ;;
   esac
@@ -365,6 +366,88 @@ network driver UPS_PORT|UPS_PORT must be a host or host:port endpoint for a netw
 METRICS_PORT and API_PORT|METRICS_PORT must differ from API_PORT|4243|METRICS_PORT=4243|API_PORT=4243
 CASES
 
+# --- 12b. nine wrong values take their default ------------------------------------
+#
+# The boot's own block, from the canonicalizer to the last default, so the order of
+# the three steps is under test too. Loading the passwords is not the subject.
+for fn in normalize_bool _check_or_default drop_unusable_tuning warn_defaulted; do
+  load_function "$fn"
+done
+VALIDATE_SH=$ENTRYPOINT
+ENTRYPOINT="${BOOT_SH:-$REPO_ROOT/entrypoint.sh}"
+boot_defaults=$(extract_range '^canonicalize_validated_values$' '^warn_defaulted$' "$WORK/boot-defaults.sh") || exit 1
+ENTRYPOINT=$VALIDATE_SH
+
+# after_boot NAME VALUE: what NAME is once the boot has filled its defaults.
+after_boot() (
+  set -euf
+  # shellcheck disable=SC2329 # the sourced block calls it
+  load_password_file() { :; }
+  unset "$1"
+  [ "$2" = UNSET ] || eval "$1=\$2"
+  . "$boot_defaults"
+  eval "printf '%s' \"\$$1\""
+)
+
+# falls_back NAME DEFAULT VALUE...: each VALUE gives way to DEFAULT, with one warning.
+falls_back() {
+  local tuned=$1 default=$2 value got
+  shift 2
+  for value in "$@"; do
+    got=$(after_boot "$tuned" "$value" 2>"$ERR")
+    if [ "$got" = "$default" ] && [ "$(cat "$ERR")" = "level=warn msg=\"env var has a value that cannot be used, so its default counts\" var=$tuned default=\"$default\"" ]; then
+      ok "$tuned takes $default for a value it cannot use, with one warning"
+    else
+      no "$tuned default for a wrong value" "value=$value got=$got stderr: $(head -c 300 "$ERR")"
+    fi
+  done
+}
+
+# stays NAME WANT VALUE: VALUE, or UNSET, ends as WANT without a word.
+stays() {
+  local got
+  got=$(after_boot "$1" "$3" 2>"$ERR")
+  if [ "$got" = "$2" ] && [ ! -s "$ERR" ]; then
+    ok "$1 is $2 for '$3', without a word"
+  else
+    no "$1 for '$3'" "got=$got stderr: $(head -c 300 "$ERR")"
+  fi
+}
+
+while read -r tuned default good bad; do
+  read -r -a bad_values <<<"$bad"
+  falls_back "$tuned" "$default" "${bad_values[@]}" "$CANARY" '*' 99999999999999999999 \
+    "$(printf '7\rx')" "$(printf '7\nx')"
+  stays "$tuned" "$default" UNSET
+  stays "$tuned" "$default" ''
+  for value in ${good//,/ }; do
+    stays "$tuned" "$value" "$value"
+  done
+done <<'ROWS'
+DBUS_PROBE_INTERVAL 300 0,2147483647 -1 5m 2147483648
+NOCOMMWARNTIME 300 0,2147483647 -1 5m 2147483648
+RBWARNTIME 43200 0,2147483647 -1 12h 2147483648
+COMMS_WATCHDOG true OFF,false,yes offf 2
+COMMS_CHECK_INTERVAL 15 0,2147483647 -1 15s 2147483648
+COMMS_RECOVERY_TIMEOUT 90 1,2147483647 0 90s 2147483648
+COMMS_FAST_RETRIES 3 1,2147483647 0 1.5 2147483648
+COMMS_BACKOFF_FACTOR 5 1,2147483647 0 x5 2147483648
+ROWS
+falls_back UPS_DESC 'My UPS' 'the "rack" UPS' 'rack #2' 'rack\2' "$(printf 'a\rb')" "$(printf 'a\nb')"
+stays UPS_DESC 'Rack UPS, 2nd floor (left)' 'Rack UPS, 2nd floor (left)'
+stays UPS_DESC 'My UPS' UNSET
+
+# What NUT times a shutdown by still stops the start.
+for kept in POLLFREQ POLLFREQALERT DEADTIME FINALDELAY HOSTSYNC LOWBATT_PERCENT LOWBATT_RUNTIME; do
+  if run_validation_with "$kept=$CANARY" 2>"$ERR"; then
+    no "$kept refusal" 'a wrong value started the container'
+  else
+    grep -q "^level=error .* var=$kept" "$ERR" \
+      && ok "a wrong $kept still stops the start" \
+      || no "$kept refusal" "wrong refusal: $(head -c 300 "$ERR")"
+  fi
+done
+
 # --- 13. the documented and the validated inventories agree ----------------------
 #
 # docs/configuration.md's environment table is the operator-facing contract; the shipped
@@ -382,7 +465,7 @@ validated="$WORK/validated-vars"
 sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p' "$REPO_ROOT/docs/configuration.md" \
   | sort -u >"$documented"
 {
-  awk '/^[[:space:]]+_check(_optional)? [A-Z][A-Z0-9_]* / { print $2 }' "$ENTRYPOINT"
+  awk '/^[[:space:]]+_check(_optional|_or_default)? [A-Z][A-Z0-9_]* / { print $2 }' "$ENTRYPOINT"
   sed -n 's/^load_password_file \([A-Z_]*\) .*/\1_FILE/p' "$REPO_ROOT/entrypoint.sh"
   for go_file in "$REPO_ROOT"/*.go; do
     case "$go_file" in *_test.go) continue ;; esac

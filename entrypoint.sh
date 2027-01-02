@@ -82,6 +82,7 @@ fi
 # non-empty raw, so it would dodge the documented default and then fail
 # validation instead of defaulting. See validate.sh canonicalize_validated_values.
 canonicalize_validated_values
+drop_unusable_tuning
 load_password_file API_PASSWORD || exit 1
 load_password_file ADMIN_PASSWORD || exit 1
 
@@ -129,6 +130,7 @@ load_password_file ADMIN_PASSWORD || exit 1
 # Poweroff-path liveness probe cadence in seconds (0 disables); only runs when
 # SHUTDOWN_ON_BATTERY_CRITICAL=true — see lifecycle.sh dbus_liveness_probe.
 : "${DBUS_PROBE_INTERVAL:=300}"
+warn_defaulted
 
 # ---------------------------------------------------------------------------
 # Password resolution (from secrets.sh)
@@ -189,8 +191,7 @@ else
   printf 'level=info msg="host shutdown disabled; an FSD logs and then ends this container through upsmon exit, leaving the restart policy to decide"\n' >&2
 fi
 
-# Normalize COMMS_WATCHDOG, mirroring SHUTDOWN_ON_BATTERY_CRITICAL: fail
-# loud on an unrecognized value rather than silently disabling the watchdog.
+# drop_unusable_tuning left COMMS_WATCHDOG a spelling this knows.
 COMMS_WATCHDOG=$(normalize_bool COMMS_WATCHDOG "$COMMS_WATCHDOG") || exit 1
 
 # Normalize API_TLS the same way; a security toggle must not silently fall

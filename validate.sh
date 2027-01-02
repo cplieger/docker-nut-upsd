@@ -56,7 +56,7 @@ validate_numeric() {
   # the configured one and a negative deadtime makes
   # `(now - lastpoll) > deadtime` (:1712) true on every pass, powering the
   # host off when the opt-in is set. DBUS_PROBE_INTERVAL and the four
-  # COMMS_* rows have no NUT consumer and share the ceiling anyway.
+  # COMMS_* numbers have no NUT consumer and share the ceiling anyway.
   if [ "$2" -gt 2147483647 ]; then
     printf 'level=error msg="env var must not exceed 2147483647" var=%s\n' "$1" >&2
     return 1
@@ -291,6 +291,7 @@ _dispatch_check() {
     port) validate_port "$_var" "$_val" ;;
     port_or_zero) validate_port_or_zero "$_var" "$_val" ;;
     percent) validate_percent "$_var" "$_val" ;;
+    bool) normalize_bool "$_var" "$_val" >/dev/null ;;
     *)
       printf 'level=error msg="unknown validation check" check=%s var=%s\n' "$_chk_name" "$_var" >&2
       return 1
@@ -316,9 +317,46 @@ _check_optional() {
   _check "$@"
 }
 
+_check_or_default() {
+  [ -n "$2" ] || return 0
+  _cod_var=$1
+  _cod_value=$2
+  shift 2
+  for _cod_check in "$@"; do
+    _dispatch_check "$_cod_var" "$_cod_value" "$_cod_check" 2>/dev/null && continue
+    unset "$_cod_var"
+    _defaulted="$_defaulted $_cod_var"
+    return 0
+  done
+}
+
+# drop_unusable_tuning: unset what these settings cannot use, so the defaults in
+# entrypoint.sh fill it. A container that refuses to start over one of them watches no UPS
+# at all. What NUT itself times a shutdown by stays refused (check_required_vars).
+drop_unusable_tuning() {
+  _defaulted=""
+  _check_or_default UPS_DESC "${UPS_DESC:-}" control quotes backslash hash
+  _check_or_default DBUS_PROBE_INTERVAL "${DBUS_PROBE_INTERVAL:-}" numeric
+  _check_or_default NOCOMMWARNTIME "${NOCOMMWARNTIME:-}" numeric
+  _check_or_default RBWARNTIME "${RBWARNTIME:-}" numeric
+  _check_or_default COMMS_WATCHDOG "${COMMS_WATCHDOG:-}" bool
+  _check_or_default COMMS_CHECK_INTERVAL "${COMMS_CHECK_INTERVAL:-}" numeric
+  _check_or_default COMMS_RECOVERY_TIMEOUT "${COMMS_RECOVERY_TIMEOUT:-}" positive
+  _check_or_default COMMS_FAST_RETRIES "${COMMS_FAST_RETRIES:-}" positive
+  _check_or_default COMMS_BACKOFF_FACTOR "${COMMS_BACKOFF_FACTOR:-}" positive
+}
+
+warn_defaulted() {
+  for _wd_var in $_defaulted; do
+    _wd_value=''
+    eval "_wd_value=\$$_wd_var"
+    printf 'level=warn msg="env var has a value that cannot be used, so its default counts" var=%s default="%s"\n' \
+      "$_wd_var" "$_wd_value" >&2
+  done
+}
+
 check_required_vars() {
   _check UPS_NAME "${UPS_NAME:-}" control quotes brackets identifier
-  _check UPS_DESC "${UPS_DESC:-}" control quotes backslash hash
   _check UPS_DRIVER "${UPS_DRIVER:-}" control identifier
   _check UPS_PORT "${UPS_PORT:-}" control quotes backslash hash nospace
   _check API_USER "${API_USER:-}" control quotes brackets identifier
@@ -333,19 +371,11 @@ check_required_vars() {
   _check METRICS_ADDRESS "${METRICS_ADDRESS:-}" control brackets nospace
   _check_optional ADMIN_PASSWORD "${ADMIN_PASSWORD:-}" control quotes backslash hash nut_word
   _check SHUTDOWN_ON_BATTERY_CRITICAL "${SHUTDOWN_ON_BATTERY_CRITICAL:-}" control
-  _check DBUS_PROBE_INTERVAL "${DBUS_PROBE_INTERVAL:-}" control numeric
   _check POLLFREQ "${POLLFREQ:-}" control positive
   _check POLLFREQALERT "${POLLFREQALERT:-}" control positive
   _check DEADTIME "${DEADTIME:-}" control positive
   _check FINALDELAY "${FINALDELAY:-}" control numeric
   _check HOSTSYNC "${HOSTSYNC:-}" control numeric
-  _check NOCOMMWARNTIME "${NOCOMMWARNTIME:-}" control numeric
-  _check RBWARNTIME "${RBWARNTIME:-}" control numeric
-  _check COMMS_WATCHDOG "${COMMS_WATCHDOG:-}" control
-  _check COMMS_CHECK_INTERVAL "${COMMS_CHECK_INTERVAL:-}" control numeric
-  _check COMMS_RECOVERY_TIMEOUT "${COMMS_RECOVERY_TIMEOUT:-}" control positive
-  _check COMMS_FAST_RETRIES "${COMMS_FAST_RETRIES:-}" control positive
-  _check COMMS_BACKOFF_FACTOR "${COMMS_BACKOFF_FACTOR:-}" control positive
 }
 
 check_optional_vars() {
@@ -356,8 +386,8 @@ check_optional_vars() {
 # canonicalize_validated_values: strip trailing newline bytes (env-file
 # artifacts) from every value whose PRESENTATION may safely change, by
 # assigning it through $(). MUST run BEFORE run_validations: every row runs
-# `control`, so an unstripped trailing LF ends the boot instead of being
-# tolerated. Tolerance is a STRIP rather than a byte allowed through because
+# `control`, so an unstripped trailing LF ends the boot, or costs the value
+# where a default takes its place, instead of being tolerated. Tolerance is a STRIP rather than a byte allowed through because
 # a raw LF would break mid-line config writes (upsmon.conf's MONITOR
 # host:$API_PORT) and cross-field checks (driver_transport matches
 # ${UPS_DRIVER} literally). A no-op for every value with no trailing LF.

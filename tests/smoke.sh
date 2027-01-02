@@ -1202,6 +1202,21 @@ API_ADDRESS|0.0.0.0 4444
 METRICS_ADDRESS|0.0.0.0 9199
 CASES
 
+# The boot's own block of defaults in this shell: five values that cannot be used, and
+# what the config generator gets in their place.
+_fb_block=$(sed -n '/^canonicalize_validated_values$/,/^warn_defaulted$/p' /usr/local/bin/entrypoint.sh)
+if ! _fb_out=$(
+  UPS_DESC='the "rack" #2' COMMS_WATCHDOG=offf DBUS_PROBE_INTERVAL='*' \
+    NOCOMMWARNTIME="$(printf '7\rx')" RBWARNTIME="$(printf '7\nx')" \
+    sh -euc '. /usr/local/bin/validate.sh; load_password_file() { :; }; eval "$1"
+      printf "%s|" "$UPS_DESC" "$COMMS_WATCHDOG" "$DBUS_PROBE_INTERVAL" "$NOCOMMWARNTIME" "$RBWARNTIME"' \
+    sh "$_fb_block" 2>&1
+) || [ "$(printf '%s\n' "$_fb_out" | grep -c '^level=warn ')" -ne 5 ] \
+  || [ "$(printf '%s\n' "$_fb_out" | tail -n 1)" != 'My UPS|true|300|300|43200|' ]; then
+  err "FAIL: five wrong settings did not take their defaults: $_fb_out"
+  fail=1
+fi
+
 # Bracketed IPv6 must be rejected: bare IPv6 (::1) is the accepted spelling,
 # because upsd_probe_host brackets colon-bearing hosts itself — accepting
 # [::1] would double-bracket the probe ([[::1]]) and break the healthcheck.

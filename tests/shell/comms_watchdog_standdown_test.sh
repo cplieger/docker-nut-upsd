@@ -207,9 +207,9 @@ container_error_rule=$(awk -v want='- alert: NutUpsdContainerError' '
   inrule && /- alert: / { exit }
   inrule { print }
 ' "$ALERTS")
-container_error_level=$(printf '%s\n' "$container_error_rule" \
-  | sed -n "s/.*|~ \`\^level=\([a-z][a-z]*\) \`.*/\1/p" | head -1)
-if [ -z "$container_error_level" ]; then
+container_error_pattern=$(printf '%s\n' "$container_error_rule" \
+  | sed -n "s/.*|~ \`\(\^level=[^\`]*\)\`.*/\1/p" | head -1)
+if [ -z "$container_error_pattern" ]; then
   printf 'harness error: NutUpsdContainerError has no anchored level matcher in %s\n' "$ALERTS" >&2
   exit 1
 fi
@@ -220,15 +220,15 @@ TX_START_OUT=""
 restart_ups_driver "$((COMMS_FAST_RETRIES - 1))" 2>"$WORK/before-escalation"
 : >"$TX_TRACE"
 restart_ups_driver "$COMMS_FAST_RETRIES" 2>"$WORK/at-escalation"
-before_level=$(sed -n '1s/^level=\([^ ]*\).*/\1/p' "$WORK/before-escalation")
-escalation_level=$(sed -n '1s/^level=\([^ ]*\).*/\1/p' "$WORK/at-escalation")
-if [ -n "$before_level" ] \
-  && [ "$before_level" != "$container_error_level" ] \
-  && [ "$escalation_level" = "$container_error_level" ]; then
+before_line=$(head -n 1 "$WORK/before-escalation")
+escalation_line=$(head -n 1 "$WORK/at-escalation")
+if [[ "$before_line" == level=* ]] \
+  && [[ ! "$before_line" =~ $container_error_pattern ]] \
+  && [[ "$escalation_line" =~ $container_error_pattern ]]; then
   ok 'the last fast retry is the first watchdog attempt matched by NutUpsdContainerError'
 else
   no 'watchdog escalation boundary' \
-    "before=$before_level at=$escalation_level alert-matches=$container_error_level"
+    "before=$before_line at=$escalation_line alert-matches=$container_error_pattern"
 fi
 TX_START_RC=9
 TX_START_OUT='control client did not start'

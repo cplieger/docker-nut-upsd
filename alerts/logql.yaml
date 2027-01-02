@@ -3,7 +3,8 @@
 # load nut-upsd-events always, and load nut-upsd-state only if you do not load
 # alerts/promql.yaml, which holds the same state alerts under the same names
 # plus NutUpsdDown, which has no log rule here. The rules match the event=<TYPE>
-# line upsmon's NOTIFYCMD logs, the image's own level=error records and two raw
+# line upsmon's NOTIFYCMD logs, the image's own level=error records, its warning
+# about a setting it cannot use, and two raw
 # upsmon lines. Every event the generated upsmon.conf routes to NOTIFYCMD has a
 # rule below except COMMBAD, COMMOK and OTHER. Thresholds, for: windows and
 # severity labels are starting points. Adjust the container selector to the
@@ -100,26 +101,26 @@ groups:
             Assume every load on this UPS lost power without a clean shutdown.
             Read the detail field. The restart policy re-enters monitoring, so
             this fires about once per container life.
-      # The rule collects the image's errors by level instead of listing them.
+      # The rule collects the image's errors by level instead of listing them, and
+      # the one warning that says a setting is ignored.
       # It is anchored at line start, so level=error inside another record's
       # detail cannot match. The exclusion drops nut-notify.sh's event lines.
       - alert: NutUpsdContainerError
         expr: |
           sum by (container) (count_over_time(
             {container="nut-upsd"}
-            |~ `^level=error `
+            |~ `^level=(error |warn msg="env var has a value that cannot be used)`
             != `msg="UPS event"` [15m]
           )) > 0
         for: 0m
         labels:
           severity: warning
         annotations:
-          summary: "nut-upsd logged an error ({{ $labels.container }})"
+          summary: "nut-upsd logged an error or ignores a setting ({{ $labels.container }})"
           description: >
-            The container logged its own level=error line, such as a refused
-            setting, a failed daemon or a boot refusal. An abort exits the
-            container, and each restart repeats the line while the UPS goes
-            unmonitored. Read the line.
+            The container logged an error, such as a failed daemon or a boot
+            refusal, or it runs with a default in place of a setting it cannot
+            use. While it restarts, the UPS goes unmonitored. Read the line.
   # Role: the alternative to alerts/promql.yaml, under the same alert names.
   # Load this group only if you do not load that file, or each UPS state alert
   # fires twice.
