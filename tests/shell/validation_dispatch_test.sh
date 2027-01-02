@@ -146,10 +146,10 @@ fi
 # but written with its raw bytes, with nothing failing anywhere. Read both
 # inventories from the production file rather than restating expected names.
 row_vars=$(awk '
-  /^[[:space:]]+_check(_optional)? [A-Z_][A-Z0-9_]* / { print $2 }
+  /^[[:space:]]+_check(_optional|_or_default)? [A-Z_][A-Z0-9_]* / { print $2 }
 ' "$ENTRYPOINT" | sort)
 unchecked_rows=$(awk '
-  /^[[:space:]]+_check(_optional)? [A-Z_][A-Z0-9_]* / && NF < 4 { print NR ":" $0 }
+  /^[[:space:]]+_check(_optional|_or_default)? [A-Z_][A-Z0-9_]* / && NF < 4 { print NR ":" $0 }
 ' "$ENTRYPOINT")
 if [ -z "$unchecked_rows" ]; then
   ok 'every validation row names at least one check'
@@ -365,6 +365,71 @@ network driver UPS_PORT|UPS_PORT must be a host or host:port endpoint for a netw
 METRICS_PORT and API_PORT|METRICS_PORT must differ from API_PORT|4243|METRICS_PORT=4243|API_PORT=4243
 CASES
 
+# --- 12b. a wrong value that cannot move a shutdown takes its default ------------
+#
+# The boot's own block, from the canonicalizer to the last default, so the order of
+# the three steps is under test too. Loading the passwords is not the subject.
+for fn in normalize_bool _check_or_default drop_unusable_tuning warn_defaulted; do
+  load_function "$fn"
+done
+VALIDATE_SH=$ENTRYPOINT
+ENTRYPOINT="${BOOT_SH:-$REPO_ROOT/entrypoint.sh}"
+boot_defaults=$(extract_range '^canonicalize_validated_values$' '^warn_defaulted$' "$WORK/boot-defaults.sh") || exit 1
+ENTRYPOINT=$VALIDATE_SH
+
+# after_boot NAME VALUE: what NAME is once the boot has filled its defaults.
+after_boot() (
+  set -euf
+  # shellcheck disable=SC2329 # the sourced block calls it
+  load_password_file() { :; }
+  unset "$1"
+  [ "$2" = UNSET ] || eval "$1=\$2"
+  . "$boot_defaults"
+  eval "printf '%s' \"\$$1\""
+)
+
+while read -r tuned default good bad; do
+  for value in $bad "$CANARY" "$(printf '7\rx')"; do
+    got=$(after_boot "$tuned" "$value" 2>"$ERR")
+    if [ "$got" = "$default" ] && [ "$(wc -l <"$ERR")" -eq 1 ] \
+      && grep -q "^level=warn .* var=$tuned default=$default$" "$ERR" && ! grep -Fq -e "$CANARY" "$ERR"; then
+      ok "$tuned takes $default for a value it cannot use, with one warning"
+    else
+      no "$tuned default for a wrong value" "value=$value got=$got stderr: $(head -c 300 "$ERR")"
+    fi
+  done
+  for value in ${good//,/ } UNSET ''; do
+    want=$value
+    [ "${value:-UNSET}" = UNSET ] && want=$default
+    got=$(after_boot "$tuned" "$value" 2>"$ERR")
+    if [ "$got" = "$want" ] && [ ! -s "$ERR" ]; then
+      ok "$tuned is $want for '$value', without a word"
+    else
+      no "$tuned for '$value'" "got=$got stderr: $(head -c 300 "$ERR")"
+    fi
+  done
+done <<'ROWS'
+DBUS_PROBE_INTERVAL 300 0,2147483647 -1 5m 2147483648
+NOCOMMWARNTIME 300 0,2147483647 -1 5m 2147483648
+RBWARNTIME 43200 0,2147483647 -1 12h 2147483648
+COMMS_WATCHDOG true OFF,false,yes offf 2
+COMMS_CHECK_INTERVAL 15 0,2147483647 -1 15s 2147483648
+COMMS_RECOVERY_TIMEOUT 90 1,2147483647 0 90s 2147483648
+COMMS_FAST_RETRIES 3 1,2147483647 0 1.5 2147483648
+COMMS_BACKOFF_FACTOR 5 1,2147483647 0 x5 2147483648
+ROWS
+
+# What decides when the host goes down still stops the start.
+for kept in POLLFREQ POLLFREQALERT DEADTIME FINALDELAY HOSTSYNC LOWBATT_PERCENT LOWBATT_RUNTIME; do
+  if run_validation_with "$kept=$CANARY" 2>"$ERR"; then
+    no "$kept refusal" 'a wrong value started the container'
+  else
+    grep -q "^level=error .* var=$kept" "$ERR" \
+      && ok "a wrong $kept still stops the start" \
+      || no "$kept refusal" "wrong refusal: $(head -c 300 "$ERR")"
+  fi
+done
+
 # --- 13. the documented and the validated inventories agree ----------------------
 #
 # docs/configuration.md's environment table is the operator-facing contract; the shipped
@@ -382,7 +447,7 @@ validated="$WORK/validated-vars"
 sed -n 's/^| `\([A-Z][A-Z0-9_]*\)` |.*/\1/p' "$REPO_ROOT/docs/configuration.md" \
   | sort -u >"$documented"
 {
-  awk '/^[[:space:]]+_check(_optional)? [A-Z][A-Z0-9_]* / { print $2 }' "$ENTRYPOINT"
+  awk '/^[[:space:]]+_check(_optional|_or_default)? [A-Z][A-Z0-9_]* / { print $2 }' "$ENTRYPOINT"
   sed -n 's/^load_password_file \([A-Z_]*\) .*/\1_FILE/p' "$REPO_ROOT/entrypoint.sh"
   for go_file in "$REPO_ROOT"/*.go; do
     case "$go_file" in *_test.go) continue ;; esac

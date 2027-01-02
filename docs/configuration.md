@@ -8,6 +8,8 @@ Every setting is an environment variable in `compose.yaml`. At each start the co
 
 The container refuses to start when a value would break a NUT config file. It rejects control characters everywhere and NUT's config delimiters where the table says so, and the log line names the variable. It also refuses a `METRICS_PORT` outside 0 to 65535 or equal to `API_PORT`, and a `METRICS_ADDRESS` the exporter cannot listen on.
 
+Eight settings take their default instead when their value is wrong, and a `level=warn` line names each: `COMMS_WATCHDOG`, `COMMS_CHECK_INTERVAL`, `COMMS_RECOVERY_TIMEOUT`, `COMMS_FAST_RETRIES`, `COMMS_BACKOFF_FACTOR`, `DBUS_PROBE_INTERVAL`, `NOCOMMWARNTIME` and `RBWARNTIME`. None of them decides when the host powers off.
+
 ## Every setting
 
 | Variable | Description | Default |
